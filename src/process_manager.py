@@ -63,6 +63,15 @@ _SPLASH_EVENT_LEVELS = {
     "Refused": logging.WARNING,
 }
 
+# Basalt (serve/*.py) prints lines starting "[server] "; severity is the
+# label right after the prefix: "error:" / "warning:" (literal) or the
+# padded "warning  " that serve/util/console.py tagged() writes. Other
+# "[server]" lines (tagged labels such as "ready", "weights", plain text)
+# are info.
+_BASALT_PREFIX = "[server] "
+_BASALT_LABEL_RE = re.compile(r"(?P<label>error|warning)(?::| {2,})")
+_BASALT_LABEL_LEVELS = {"error": logging.ERROR, "warning": logging.WARNING}
+
 _UPSTREAM_LEVEL_RE = re.compile(
     r"^\s*(?:"
     r"(?:\d+\.)+\d+\s+"  # llama.cpp: dotted timestamp (13.31.779.183)
@@ -126,6 +135,8 @@ def _upstream_log_level(text: str) -> int:
         return _strata_log_level(text)
     if text.startswith(_TENSORFOLD_PREFIX):
         return _tensorfold_log_level(text[len(_TENSORFOLD_PREFIX):])
+    if text.startswith(_BASALT_PREFIX):
+        return _basalt_log_level(text[len(_BASALT_PREFIX):])
     splash = _SPLASH_EVENT_RE.match(text)
     if splash and splash.group("event") in _SPLASH_EVENT_LEVELS:
         return _SPLASH_EVENT_LEVELS[splash.group("event")]
@@ -160,6 +171,14 @@ def _tensorfold_log_level(message: str) -> int:
         return logging.ERROR
     if _TENSORFOLD_WARNING_RE.match(message):
         return logging.WARNING
+    return logging.INFO
+
+
+def _basalt_log_level(message: str) -> int:
+    """Level for the message after ``[server] `` from its leading label."""
+    label = _BASALT_LABEL_RE.match(message)
+    if label:
+        return _BASALT_LABEL_LEVELS[label.group("label")]
     return logging.INFO
 
 

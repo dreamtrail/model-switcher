@@ -40,3 +40,4 @@ Complete decision records, grouped by topic. Records remain in their original re
 - [P-20261028-03 — Automatic switching off by default](decisions/runtime.md#p-20261028-03--automatic-switching-off-by-default)
 - [P-20261114-01 — Live Generation Rate: Engine Counter and 5 s Window](decisions/stats.md#p-20261114-01--live-generation-rate-engine-counter-and-5-s-window)
 - [P-20261116-03 / P-20261116-06 — Prompt tok, PP %, loaded dot, 84rem /stats](decisions/stats.md#p-20261116-03--p-20261116-06--prompt-tok-pp--loaded-dot-84rem-stats)
+- [P-20261219-01 — Basalt Compatibility](decisions/runtime.md#p-20261219-01--basalt-compatibility)

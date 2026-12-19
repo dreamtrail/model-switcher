@@ -35,7 +35,7 @@ curl http://localhost:8080/v1/chat/completions \
 ## Features
 
 - Starts the requested model on first use, routes requests by their `model` field, and by default unloads it after 30 idle minutes to free VRAM ([how it works](docs/ARCHITECTURE.md)).
-- Runs any server that stays in the foreground and takes a port; recipes for SGLang, NInfer, TabbyAPI, Strata, TensorFold, and Splash ([backend recipes](docs/CONFIGURATION.md)).
+- Runs any server that stays in the foreground and takes a port; recipes for SGLang, NInfer, TabbyAPI, Strata, TensorFold, Splash, and Basalt ([backend recipes](docs/CONFIGURATION.md)).
 - One model name with several launch commands (variants), optional shutdown hooks, and a per-model stop grace period ([configuration](docs/CONFIGURATION.md)).
 - Browser control panel and HTTP API to load, unload, pick variants, change settings, and reload the config without a restart ([control panel](docs/CONTROL.md)).
 - Statistics dashboard at `/stats` and JSON at `/stats/json`: speeds, tokens, cache hits, latency, and loads ([statistics](docs/STATISTICS.md)).

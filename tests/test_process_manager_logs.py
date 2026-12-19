@@ -437,3 +437,79 @@ class TestUpstreamLogLevel:
         assert warning.levelno == logging.WARNING
         assert getattr(warning, "plain_upstream", False) is False
 
+    # --- Basalt format (P-20261219-01) ---
+
+    @pytest.mark.parametrize(
+        ("line", "expected"),
+        [
+            # Shapes from Basalt serve/*.py @ v0.9.0 (e013a79): literal
+            # "[server] error: ..." / "[server] warning: ..." lines, and
+            # tagged() lines "[server] {label:<8} {text}".
+            ("[server] error: --model needs --engine-bin BINARY",
+             logging.ERROR),
+            ("[server] error: refused Host 'evil.example' from 10.0.0.2 "
+             "(--api-key KEY, or --allowed-host)", logging.ERROR),
+            ("[server] error: model 'qwen4': no such file", logging.ERROR),
+            ("[server] warning: before_load command failed (boom), "
+             "loading anyway", logging.WARNING),
+            ("[server] warning: RuntimeError: engine stuck",
+             logging.WARNING),
+            ("[server] warning  low RAM: 3.1 of 64 GB left after experts",
+             logging.WARNING),
+            ("[server] warning  no api key, open to the network "
+             "(--api-key KEY)", logging.WARNING),
+            ("[server] legend   ctx=context kv=cache", logging.INFO),
+            ("[server] ready    http://127.0.0.1:8080/v1  openai+anthropic",
+             logging.INFO),
+            ("[server] weights  loaded, ctx=8192", logging.INFO),
+            # Illustrative shape only (engine_echo's format was not read):
+            # upper-case ERROR in the text after a non-level label is info.
+            ("[server] engine   ERROR text from the engine", logging.INFO),
+            ("[server] engine log: /tmp/basalt-engine.log", logging.INFO),
+            ("[server] request prompt 300 cached 256 output 10",
+             logging.INFO),
+            ("[server] stopping (Ctrl+C again to force)", logging.INFO),
+            ("[server] an engine was still running and was ended",
+             logging.INFO),
+            ("[server] stopped", logging.INFO),
+        ],
+    )
+    def test_basalt_line_levels(self, line, expected):
+        assert _upstream_log_level(line) == expected
+
+    @pytest.mark.parametrize(
+        ("line", "expected"),
+        [
+            # Only the label right after the prefix counts, lower case,
+            # with a colon or the tagged() padding.
+            ("[server] the engine reported an error: x", logging.INFO),
+            ("[server] warning about nothing", logging.INFO),
+            ("[server] warnings: 3", logging.INFO),
+            ("[server] errors: 0", logging.INFO),
+            ("[server] ERROR: upper case", logging.INFO),
+            ("[server] Warning: capitalised", logging.INFO),
+            ("[server]error: no space after the tag", logging.INFO),
+            ("  [server] error: indented", logging.INFO),
+            ("[Server] error: other case tag", logging.INFO),
+            # Other lines keep the existing rules.
+            ("error: not prefixed", logging.ERROR),
+            ("WARNING: generic rule still applies", logging.WARNING),
+            ("Traceback (most recent call last):", logging.INFO),
+            ("[strata] ERROR: x", logging.ERROR),
+            ("[tensorfold] warning: x", logging.WARNING),
+            ("12:34:56 Error · 404 · GET /v1/nope", logging.ERROR),
+            ("12:34:56.789 WARNING:  careful", logging.WARNING),
+        ],
+    )
+    def test_basalt_rule_needs_exact_prefix(self, line, expected):
+        assert _upstream_log_level(line) == expected
+
+    def test_basalt_info_lines_stay_plain_upstream(self, caplog):
+        caplog.set_level(logging.INFO, logger="src.process_manager")
+        _log_upstream_line("[server] stopped")
+        _log_upstream_line("[server] error: the model checks crashed")
+        info, error = caplog.records[-2:]
+        assert info.levelno == logging.INFO
+        assert getattr(info, "plain_upstream", False) is True
+        assert error.levelno == logging.ERROR
+        assert getattr(error, "plain_upstream", False) is False

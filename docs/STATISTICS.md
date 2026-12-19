@@ -103,7 +103,7 @@ Token metrics (when the upstream reports an OpenAI `usage` field):
 
 **Prompt t/s** (`rates.prompt_tps`) uses the best prefill time each response offers, in this order (P-20260929-01):
 
-1. `timings.prompt_n` ÷ `timings.prompt_ms` (llama.cpp, TabbyAPI, Strata) — the server's own count of new prompt tokens and prefill time. Splash's `prompt_n` includes cached tokens, so for Splash the count is `metrics.prefill.tokens` (from the later usage chunk) instead.
+1. `timings.prompt_n` ÷ `timings.prompt_ms` (llama.cpp, TabbyAPI, Strata, Basalt) — the server's own count of new prompt tokens and prefill time. Splash's `prompt_n` includes cached tokens, so for Splash the count is `metrics.prefill.tokens` (from the later usage chunk) instead.
 2. `prompt − cached` ÷ `usage.prompt_time` (TabbyAPI), or ÷ `tensorfold.prefill_seconds` / `tensorfold.prefill_s` (TensorFold MLX / CUDA).
 3. `prompt − cached` ÷ `metrics.time_to_first_token_ms` (vLLM).
 4. `prompt − cached` ÷ the switcher's time to first token (streaming only). This also includes queueing, tokenization, the first decode step, and network time, so it reads lower than the server's own number.
@@ -119,10 +119,11 @@ Token metrics (when the upstream reports an OpenAI `usage` field):
 | Strata | none |
 | TensorFold | none |
 | Splash | none |
+| Basalt | none |
 
 **Gen t/s** (`rates.generation_tps.avg`, plus `tpot_ms`, **Gen total**, and `max_aggregate`) likewise uses the server's own decode time first, for streaming and non-streaming requests alike (P-20260929-03):
 
-1. `timings.predicted_n` ÷ `timings.predicted_ms` (llama.cpp, TabbyAPI, Strata). For Splash the count is `metrics.decode.tokens` instead, which leaves out the first output that `predicted_ms` does not cover.
+1. `timings.predicted_n` ÷ `timings.predicted_ms` (llama.cpp, TabbyAPI, Strata, Basalt). For Splash the count is `metrics.decode.tokens` instead, which leaves out the first output that `predicted_ms` does not cover.
 2. `completion_tokens` ÷ `usage.completion_time` (TabbyAPI).
 3. `completion_tokens` ÷ `metrics.generation_time_ms` (vLLM).
 4. `completion_tokens` ÷ the switcher's time from the first output chunk to the stream end (streaming only), used only when the output arrived in at least two chunks. A stream whose whole output came in one chunk — for example a TabbyAPI tool call, which is held back and sent in the final chunk — would otherwise look impossibly fast, so it is left out and counted in `rates.generation_tps.skipped_buffered`.
@@ -138,5 +139,6 @@ Speed is tokens ÷ time (N tokens, not N − 1). Flags for exact generation spee
 | Strata | none |
 | TensorFold | none available: streaming uses the switcher's own timing; non-streaming generation is not timed |
 | Splash | none |
+| Basalt | none |
 
 Known limitations: these paths shadow upstreams serving the same paths (like `/v1/models`); latency samples are unbounded in memory (fine for a local dev tool); requests naming unknown models each create a per-model stats row keyed by the client-supplied name (a client-sent variant id such as `name@variant` is counted only in the global errors, not in that variant's row); the pending SSE line buffer is capped (~64 KiB) — once the cap is hit, non-line-shaped content (e.g. a binary audio stream without newlines) is discarded, so token metrics may be absent for such streams (byte counts remain exact).

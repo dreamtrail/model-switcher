@@ -1,6 +1,6 @@
 # Configuration and backend recipes
 
-How to write the YAML config that maps model names to launch commands, and recipes for each supported backend server: [SGLang](#sglang), [NInfer](#ninfer), [TabbyAPI](#tabbyapi), [Strata](#strata), [TensorFold](#tensorfold), and [Splash](#splash). When a request may load or replace a model is covered in [switching and the control panel](CONTROL.md).
+How to write the YAML config that maps model names to launch commands, and recipes for each supported backend server: [SGLang](#sglang), [NInfer](#ninfer), [TabbyAPI](#tabbyapi), [Strata](#strata), [TensorFold](#tensorfold), [Splash](#splash), and [Basalt](#basalt). When a request may load or replace a model is covered in [switching and the control panel](CONTROL.md).
 
 ## Configuration
 
@@ -75,8 +75,9 @@ value costs time only when the server is slow to exit. It runs after the
 optional shutdown hook, so include it in any service stop timeout. A running
 model keeps the value it started with; a [reload](CONTROL.md#reloading-the-config)
 applies a new value at its next start. The recipes for [Strata](#strata)
-(`stop_grace: 25`), [TensorFold](#tensorfold) on MLX (`stop_grace: 130`), and
-[Splash](#splash) (`stop_grace: 20`) set it; each section explains its value.
+(`stop_grace: 25`), [TensorFold](#tensorfold) on MLX (`stop_grace: 130`),
+[Splash](#splash) (`stop_grace: 20`), and [Basalt](#basalt) (`stop_grace: 75`)
+set it; each section explains its value.
 
 ### Model variants
 
@@ -416,3 +417,46 @@ curl -N http://127.0.0.1:8080/v1/chat/completions \
 ```
 
 The first request waits while Splash loads the model. Confirm the reply is real text, the stream ends with `data: [DONE]`, and `/stats` shows prompt and generation speed for the model. Send the same request again: prompt speed should not jump on the cache hit. Check that `Ready ·` and `Done ·` lines appear in the switcher log, and that a swap to another model stops Splash without a `did not exit in 20s, sending SIGKILL` warning. Automated tests use a local fake server and do not run Splash, download models, or need a Mac; this support has not yet been tried on real hardware.
+
+## Basalt
+
+[Basalt](https://github.com/jesdga95/basalt) (an OpenAI- and Anthropic-compatible inference engine with a Python HTTP server) works through the same foreground-process interface. It runs only on NVIDIA Blackwell GPUs (sm_120, or the integrated sm_121 of DGX Spark and RTX Spark machines) with an R580 or newer driver and CUDA 13 cuBLAS, so the switcher must run on that machine. This integration targets Basalt release `v0.9.0` (tag `e013a79`, 2026-12-18); newer releases may differ. Install it with its own instructions (a release archive plus `uv sync`, or a source build); either gives a folder with `bin/basalt` and the server's `.venv`. Basalt is not a model-switcher dependency.
+
+```yaml
+qwen4-35b-basalt:
+  cmd: "basalt serve /path/to/models/Qwen4-35B-A3B-NVFP4.basalt --alias qwen4-35b-basalt --port ${PORT}"
+  stop_grace: 75
+```
+
+Why the recipe looks like this:
+
+- **`basalt serve MODEL.basalt`** — `bin/basalt` is a small launcher: it runs Basalt's machine checks (the same as `basalt doctor`), enters its install folder, and replaces itself with the Python server (same process, so SIGTERM reaches the server). Write the full path, for example `/path/to/basalt/bin/basalt`, if it is not on the switcher's `PATH`. The launcher finds its folder from its own real path, so a symlink on `PATH` should also work (read in the source, not tested). Give the model file by absolute path; a relative one is resolved against the switcher's working folder.
+- **`--alias KEY`** — the name Basalt reports in replies and `/v1/models`. With one model, Basalt serves a request whatever its `model` says, so the alias is not needed for routing; it keeps the names consistent. A request with no `model` at all gets Basalt's 404.
+- **`--port ${PORT}`** — the switcher assigns the port; Basalt's default is 8080, which would clash with the switcher. Basalt binds `127.0.0.1` by default.
+- **No `--config`** — `basalt serve --config FILE` cannot take `--model` or `--alias`, and a config file may list several models for Basalt's own router. The switcher runs one model per process, so name the model on the command line.
+- **`stop_grace: 75`** — gives Basalt time to stop its engine; see **Stopping** below.
+
+**Readiness.** Basalt listens before it has checked the model. `GET /health` first answers 503 `{"status": "starting", ...}`, then 200 with `"loaded": false` while the weights load (the default `--health-loading 200`), then 200 with `"loaded": true`. The switcher treats a 200 with `"loaded": false` as still loading, so it waits for `"loaded": true` (`--health-loading 503`, which answers 503 while loading, should work too; not tested). Loading a large model can take minutes. Raise the switcher's `--timeout` (default 60 s) above that time, for example `--timeout 600`.
+
+**Idle memory.** Leave Basalt's own `--idle-unload` and `--idle-sleep` off (the default). The switcher's `--idle-timeout` already stops the whole process; with Basalt's options on, the next request would also wait for Basalt to load or wake the model again (not tried).
+
+**Output and stats.** Chat completions JSON and SSE pass through unchanged, including `: keep-alive` comments, `reasoning_content` deltas, and the final `data: [DONE]`. The finish chunk carries llama.cpp-style `timings` (`prompt_n` is the prompt minus the cached `cache_n`, `predicted_ms` is the engine's decode time) and `usage` (with `prompt_tokens_details.cached_tokens`). With the switcher's automatic `stream_options.include_usage`, the finish chunk's `usage` is `null` and usage comes in its own chunk; a client that sets `include_usage: false` gets usage on the finish chunk. Non-streaming replies carry both on the body. So `/stats` records server-timed prompt and generation speed without extra flags; a reply without `timings` (Basalt leaves them out when the engine reports no time) falls back to the switcher's own stream timing ([accurate speeds](STATISTICS.md#accurate-prompt-and-generation-speed)). `/v1/embeddings` gets Basalt's 501 (not implemented). `/v1/completions`, `/v1/messages`, and `/v1/responses` are passed through but not covered by the tests here.
+
+**Request guards.** Without an API key, Basalt refuses (403) a request whose `Host` is a DNS name it does not know, to guard against DNS rebinding. The switcher sends `127.0.0.1:<port>` as `Host` ([How It Works](ARCHITECTURE.md#how-it-works)), so clients can reach the switcher under any name. Basalt also refuses (403) a `/v1` POST whose browser `Origin` is another site, and one from an allowed page whose `Content-Type` is not JSON (415). The switcher passes `Origin` through unchanged, so a web page on another site that calls the switcher directly needs Basalt's `--cors-origin` or `--allowed-host`, or an `--api-key` (which turns both checks off and must then be sent by every client).
+
+**Logs.** Basalt prints lines that start with `[server] `. A line whose label is `error:` (`[server] error: ...`) is logged as an error, one whose label is `warning:` or the padded `warning` column (`[server] warning: ...`, `[server] warning  low RAM: ...`) as a warning, and every other `[server]` line (`ready`, `weights`, `stopping`, ...) as info. The label must come right after the prefix, in lower case. Python tracebacks have no prefix and are logged as info. The `bin/basalt` launcher's own error lines, printed before the server starts (for example a failed machine check), use a format that was not read, so they may be logged as info. Basalt prints no colours when its output is a pipe.
+
+**Stopping.** On a swap or shutdown, model-switcher sends SIGTERM to the process group. Basalt then prints `[server] stopping (Ctrl+C again to force)`, sends its engine `QUIT` and waits up to 20 s, then terminates it and waits up to 20 s, then kills it and waits up to 20 s more, prints `[server] stopped`, and a 10 s timer ends any thread still busy. That is about 70 s at worst; `stop_grace: 75` covers it ([stop grace period](#stop-grace-period)). The wait ends as soon as Basalt exits, so a quick stop costs no extra time. With a disk conversation cache (`--conversation-cache-disk-mib` other than 0, default off) the `QUIT` wait is 300 s so the engine can write its conversations, about 350 s at worst; raise `stop_grace` to about 355 or accept that a SIGKILL loses that cache. Basalt starts its engine in its own process group, so the switcher's SIGTERM to the group reaches only the server, which stops the engine with `QUIT` as above. On Linux the engine also has `PR_SET_PDEATHSIG = SIGKILL`, so if the switcher has to SIGKILL the server, the kernel kills the engine too (`serve/engine/lifeline.py` at `v0.9.0`; read in the source, not tested).
+
+For a manual check on real hardware, start model-switcher with the recipe above and a long `--timeout`, then:
+
+```bash
+curl http://127.0.0.1:8080/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"qwen4-35b-basalt","messages":[{"role":"user","content":"Hello"}]}'
+curl -N http://127.0.0.1:8080/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"qwen4-35b-basalt","messages":[{"role":"user","content":"Hello"}],"stream":true}'
+```
+
+The first request waits while Basalt checks and loads the model. Confirm the reply is real text, the stream ends with `data: [DONE]`, and `/stats` shows prompt and generation speed for the model. Check that `[server] ready` and `[server] weights  loaded` lines appear in the switcher log, and that a swap to another model stops Basalt without a `did not exit in 75s, sending SIGKILL` warning. Automated tests use a local fake server and do not run Basalt, download models, or need a GPU; this support has not yet been tried on real hardware.

@@ -68,6 +68,18 @@ qwen3.8-27b-splash:
   cmd: "splash serve --model local/qwen3.8-27b --model-dir /path/to/Qwen3.8-27B-UD-Q4_K_M.gguf --served-model-name qwen3.8-27b-splash --port ${PORT}"
   stop_grace: 20
 
+# --- Basalt: basalt serve (NVIDIA Blackwell GPUs only) ---
+# bin/basalt from a Basalt release or build folder starts its own Python
+# server. Use the full path (for example /path/to/basalt/bin/basalt) if it
+# is not on PATH, and an absolute model path. --alias makes replies report
+# the config key. /health says "loaded": false until the weights are in;
+# raise --timeout for slow loads.
+# stop_grace: after SIGTERM Basalt asks its engine to quit and may take up
+# to ~70 s to exit (default wait is 3 s).
+qwen4-35b-basalt:
+  cmd: "basalt serve /path/to/models/Qwen4-35B-A3B-NVFP4.basalt --alias qwen4-35b-basalt --port ${PORT}"
+  stop_grace: 75
+
 # --- Mode 2: Natural command (port flag replaced) ---
 # Switcher auto-assigns a free port and replaces --port 8000 with it.
 mistral-7b: "llama-server --model /path/to/mistral-7b.gguf --port 8000 --ctx-size 4096"
