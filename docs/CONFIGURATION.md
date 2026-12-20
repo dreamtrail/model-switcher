@@ -238,7 +238,7 @@ qwen3-8b-exl3: 'bash -c "cd /path/to/tabbyAPI && TABBY_LOG_CONSOLE_WIDTH=1000 ex
 
 Why the recipe looks like this:
 
-- **`bash -c` and `cd`** — model-switcher executes commands directly rather than through a shell, and TabbyAPI reads `config.yml`, `api_tokens.yml`, and writes `logs/` relative to the current folder. The `bash -c "cd ... && exec ..."` wrapper sets that folder; `exec` makes TabbyAPI replace the shell so it receives SIGTERM directly.
+- **`bash -c` and `cd`** — model-switcher executes commands directly rather than through a shell, and TabbyAPI reads `config.yml`, `api_tokens.yml`, and writes `logs/` relative to the current folder. The `bash -c "cd ... && exec ..."` wrapper sets that folder; `exec` makes TabbyAPI replace the shell, so the pid and exit code the switcher tracks and logs are TabbyAPI's, not bash's. The stop signal goes to the whole process group either way.
 - **`main.py`, not `start.sh`** — `start.sh` / `start.py` may create a venv, run `pip install`, or ask questions on first run. The switcher needs a non-interactive foreground server, so run `main.py` with the already installed venv.
 - **No `--config`** — with `--config <file>` TabbyAPI drops the other command-line flags, so the assigned `--port` would be lost. Without it, TabbyAPI still reads `config.yml` in its folder, and command-line flags override values from `config.yml`.
 - **Bool flags need a value** — TabbyAPI builds its flags from the config schema, so write `--disable-auth true`, not a bare `--disable-auth`.
@@ -305,7 +305,7 @@ Why the recipe looks like this:
 
 **Request guards.** Without an API key, Strata refuses (403) any request whose `Host` is a DNS name other than `localhost`, to guard against DNS rebinding. The switcher already replaces `Host` with `127.0.0.1:<port>` ([How It Works](ARCHITECTURE.md#how-it-works)), so clients can use any name, for example `http://dgx1:8080`, and you do not need `STRATA_ALLOWED_HOSTS`.
 
-Strata's source (commit `6f32ec0`, not tested here) has two more guards for `/v1/*` POST requests without an API key: a browser `Origin` header from another site gets 403, and a non-JSON `Content-Type` gets 415. The switcher passes `Origin` through unchanged, so a web page on another site that calls the switcher directly needs an API key (`--api-key` or `STRATA_API_KEY`, sent by the client) or another setup.
+Strata's source (commit `6f32ec0`, not tested here) has two more guards for `/v1/*` POST requests without an API key: a browser `Origin` header from another site gets 403, and a non-JSON `Content-Type` gets 415. The switcher passes `Origin` through unchanged, so a web page on another site that calls the switcher directly needs an API key (`--api-key` or `STRATA_API_KEY`, sent by the client). Whether Strata has a setting that allows other origins without a key was not checked.
 
 **Logs.** Strata prints plain lines that start with `[strata] `. Lines with the word `WARNING` or `WARN` are logged as warnings, lines with `ERROR`, `FATAL`, or `CRITICAL` as errors, and the rest as info. Only upper-case words count, so a line such as `[strata] the engine reported an error: ...` stays info.
 
@@ -337,7 +337,7 @@ qwen3.8-27b-tensorfold:
 Why the recipe looks like this:
 
 - **`PYTHONUNBUFFERED=1`** — TensorFold prints its request lines without flushing. On the switcher's pipe they would sit in a buffer and show up late or only at exit. The switcher runs commands without a shell, so a `VAR=value` prefix needs a wrapper: here `bash -c`. `env PYTHONUNBUFFERED=1 tensorfold serve ...` works too.
-- **`exec`** — bash replaces itself with TensorFold, so there is one process and the switcher's SIGTERM reaches TensorFold directly.
+- **`exec`** — bash replaces itself with TensorFold, so there is one process, and the pid and exit code the switcher tracks and logs are TensorFold's, not bash's. The stop signal goes to the whole process group either way.
 - **`tensorfold serve MODEL`** — `MODEL` is a Hugging Face repo id or a local folder. Write the full path to `tensorfold` (for example `/path/to/venv/bin/tensorfold`) if it is not on the switcher's `PATH`.
 - **`--host 127.0.0.1 --port ${PORT}`** — the switcher assigns the port; TensorFold's default port is 8080, which would clash with the switcher.
 - **`--name ID`** — the model name TensorFold reports in `/v1/models` and replies. Use the config key.
