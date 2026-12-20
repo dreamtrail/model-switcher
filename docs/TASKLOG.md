@@ -113,3 +113,4 @@
 - [P-20261220-11] Hygiene(refactor): split src/swapper_lifecycle.py (1004 lines) — DONE 2026-12-20 14:52 +0900
 - [P-20260923-05] Constrain default pytest discovery to maintained tests; root collection currently includes historical tests under ignored artifacts/ — DONE 2026-12-20 14:56 +0900
 - [P-20261006-02] Docs sweep: `exec` wording (CONFIGURATION.md:236,335: signal goes to the group; gain is the tracked pid); STATISTICS.md:9 "Cache hit %" → "Cache"; CLI.md bare-`\r` keepalive note and aiohttp retry version; CONFIGURATION.md:303 vague "or another setup" (notes: artifacts/P-20261006-02/notes.md) — DONE 2026-12-20 15:01 +0900
+- [P-20260612-03] Add integration test for full lifecycle (start → request → swap → shutdown) — DONE 2026-12-20 15:18 +0900

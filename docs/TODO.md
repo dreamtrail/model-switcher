@@ -2,7 +2,6 @@
 
 ## NEXT
 
-- [P-20260612-03] Add integration test for full lifecycle (start → request → swap → shutdown)
 - [P-20260612-04] Add `--help` man-page style output and CLI examples to docs/CLI.md
 
 ## DISCOVERED
