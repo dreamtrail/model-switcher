@@ -15,6 +15,7 @@ from aiohttp import web
 from src.config import Config, variant_id
 from src.control import dispatch_control
 from src.engine_metrics import EngineCounterPoller
+from src.engine_slot import EngineSlot
 from src.health import wait_for_ready
 from src.port_rewrite import create_temp_dir
 from src.process_manager import (
@@ -52,6 +53,15 @@ from src.variant_state import VariantStateStore
 logger = logging.getLogger("src.swapper")
 
 
+def _slot_field(name: str) -> property:
+    """Old private Swapper attribute kept as a view of the single slot."""
+    return property(
+        lambda self: getattr(self._slot, name),
+        lambda self, value: setattr(self._slot, name, value),
+        doc=f"Single-slot alias for EngineSlot.{name}.",
+    )
+
+
 class Swapper(_SwapperAdmissionMixin, _SwapperLifecycleMixin):
     """Coordinates model swapping and request routing."""
 
@@ -82,30 +92,17 @@ class Swapper(_SwapperAdmissionMixin, _SwapperLifecycleMixin):
         # Reads the backend's generated-token counter during decodes for
         # the live generation rate (src/engine_metrics.py).
         self._engine_poller = EngineCounterPoller(self.stats)
-        self._current: ProcessHandle | None = None
-        self._current_model: str | None = None
-        self._healthy = False
+        # Registry of engine slots (src/engine_slot.py); single mode
+        # holds exactly one, reused for whichever model is loaded.
+        self._slots: list[EngineSlot] = [EngineSlot()]
         self._lock = asyncio.Lock()
         self._queue: deque[asyncio.Future] = deque()
         self._waiters: dict[asyncio.Future, _Waiter] = {}
         self._swapping = False
         self._intent_generation = 0
         self._desired_model: str | None = None
-        self._spawn_task: asyncio.Task | None = None
-        self._readiness_task: asyncio.Task | None = None
-        self._readiness_model: str | None = None
-        self._cleanup_task: asyncio.Task | None = None
         self._cancelled_owner_outcome: _LoadOutcome | None = None
         self._shutting_down = False
-        self._stop_only_operation: str | None = None
-        self._cleanup_failed = False
-        self._idle_task: asyncio.Task | None = None
-        self._idle_timer_expired = False
-        self._idle_generation = 0
-        self._active_requests = 0
-        # Requests in flight from validation to finish, including queue and
-        # model-load wait (utilized time); "Active now" stays separate.
-        self._busy_requests = 0
         self._temp_dir: Path | None = None
         # Config file to re-read on control reload; the CLI sets it after
         # construction. None means reload is unavailable.
@@ -122,17 +119,39 @@ class Swapper(_SwapperAdmissionMixin, _SwapperLifecycleMixin):
         self._rewrite_commands(self.config)
 
     @property
+    def _slot(self) -> EngineSlot:
+        """The single engine slot (the registry holds exactly one)."""
+        return self._slots[0]
+
+    _current = _slot_field("process")
+    _current_model = _slot_field("model_name")
+    _healthy = _slot_field("healthy")
+    _spawn_task = _slot_field("spawn_task")
+    _readiness_task = _slot_field("readiness_task")
+    _readiness_model = _slot_field("readiness_model")
+    _cleanup_task = _slot_field("cleanup_task")
+    _stop_only_operation = _slot_field("stop_only_operation")
+    _cleanup_failed = _slot_field("cleanup_failed")
+    _idle_task = _slot_field("idle_task")
+    _idle_timer_expired = _slot_field("idle_timer_expired")
+    _idle_generation = _slot_field("idle_generation")
+    _active_requests = _slot_field("active_requests")
+    _busy_requests = _slot_field("busy_requests")
+
+    @property
     def active_model(self) -> str | None:
         """Name of the currently active model, or None."""
-        if self._current and is_running(self._current) and self._healthy:
-            return self._current_model
+        slot = self._slot
+        if slot.process and is_running(slot.process) and slot.healthy:
+            return slot.model_name
         return None
 
     @property
     def active_port(self) -> int | None:
         """Port of the currently active model, or None."""
-        if self._current and is_running(self._current) and self._healthy:
-            return self._current.port
+        slot = self._slot
+        if slot.process and is_running(slot.process) and slot.healthy:
+            return slot.process.port
         return None
 
     async def _start_process(
@@ -223,8 +242,8 @@ class Swapper(_SwapperAdmissionMixin, _SwapperLifecycleMixin):
             if path == "/stats/json":
                 return web.json_response(
                     self.stats.snapshot(
-                        current_model=self._current_model,
-                        inflight=self._active_requests,
+                        current_model=self._slot.model_name,
+                        inflight=self._slot.active_requests,
                     )
                 )
             if path == "/stats":
@@ -240,9 +259,10 @@ class Swapper(_SwapperAdmissionMixin, _SwapperLifecycleMixin):
 
         if model_name is None:
             async with self._lock:
-                if self._current and is_running(self._current) and self._healthy:
-                    handle = self._current
-                    active_model = self._current_model or "active"
+                slot = self._slot
+                if slot.process and is_running(slot.process) and slot.healthy:
+                    handle = slot.process
+                    active_model = slot.model_name or "active"
                     self._begin_activity()
                 else:
                     handle = None
@@ -304,13 +324,13 @@ class Swapper(_SwapperAdmissionMixin, _SwapperLifecycleMixin):
         active_model = self.active_model
         if self._shutting_down:
             lifecycle = "shutting_down"
-        elif self._stop_only_operation is not None:
+        elif self._slot.stop_only_operation is not None:
             lifecycle = "unloading"
         elif self._swapping:
             lifecycle = "loading"
         elif active_model is not None:
             lifecycle = "ready"
-        elif self._cleanup_failed:
+        elif self._slot.cleanup_failed:
             lifecycle = "cleanup_failed"
         else:
             lifecycle = "idle"
@@ -329,7 +349,7 @@ class Swapper(_SwapperAdmissionMixin, _SwapperLifecycleMixin):
                 self._desired_model if lifecycle == "loading" else None
             ),
             "lifecycle": lifecycle,
-            "inflight_requests": self._active_requests,
+            "inflight_requests": self._slot.active_requests,
             "settings": {
                 "automatic_switch": self.automatic_switch,
                 "quick_switch": self.quick_switch,
@@ -367,7 +387,7 @@ class Swapper(_SwapperAdmissionMixin, _SwapperLifecycleMixin):
         # no-op that does not rearm its idle countdown.
         if self._shutting_down:
             return "shutting_down"
-        if self._stop_only_operation is not None:
+        if self._slot.stop_only_operation is not None:
             return "control_busy"
         if not self._swapping and target == self.active_model:
             if on_admit is not None:
@@ -392,24 +412,24 @@ class Swapper(_SwapperAdmissionMixin, _SwapperLifecycleMixin):
 
     def _begin_activity(self) -> None:
         """Mark a model request active and cancel pending idle unload."""
-        self._active_requests += 1
-        self._idle_generation += 1
+        self._slot.active_requests += 1
+        self._slot.idle_generation += 1
         self._cancel_idle_timer()
-        self.stats.observe_inflight(self._active_requests)
+        self.stats.observe_inflight(self._slot.active_requests)
 
     def _begin_busy(self) -> None:
         """Count a validated request as in flight for utilized time."""
-        self._busy_requests += 1
-        self.stats.observe_busy(self._busy_requests)
+        self._slot.busy_requests += 1
+        self.stats.observe_busy(self._slot.busy_requests)
 
     def _end_busy(self) -> None:
         """Release a request counted by _begin_busy (exactly once)."""
-        self._busy_requests -= 1
-        self.stats.observe_busy(self._busy_requests)
+        self._slot.busy_requests -= 1
+        self.stats.observe_busy(self._slot.busy_requests)
 
     def _end_activity(self) -> None:
         """Mark a model request complete and arm idle unload if needed."""
-        self._active_requests -= 1
+        self._slot.active_requests -= 1
         self._schedule_idle_timer()
 
     async def _proxy_with_recorded_activity(
@@ -531,7 +551,7 @@ class Swapper(_SwapperAdmissionMixin, _SwapperLifecycleMixin):
         if handle is None:
             # Get current handle (after queue drain, model should be ready)
             async with self._lock:
-                handle = self._current
+                handle = self._slot.process
 
         if handle is None or not is_running(handle):
             return web.json_response(

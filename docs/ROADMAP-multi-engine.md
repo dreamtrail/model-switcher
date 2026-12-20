@@ -27,10 +27,10 @@ Agreed rules (owner, 2026-12-20; scoping in `artifacts/P-20261220-02/plan.md`):
 
 ## Milestones
 ### 1. Per-engine slot, single mode unchanged
-- **Status:** pending
+- **Status:** complete
 - **Acceptance:**
-  - [ ] Per-model state (process, health, in-flight, idle timer, start/stop/cleanup tasks) lives in one slot object; the swapper holds a registry of slots capped at 1.
-  - [ ] No behavior change: full test suite passes with no test logic changes beyond renames needed by the refactor.
+  - [x] Per-model state (process, health, in-flight, idle timer, start/stop/cleanup tasks) lives in one slot object; the swapper holds a registry of slots capped at 1.
+  - [x] No behavior change: full test suite passes with no test logic changes beyond renames needed by the refactor.
 - **Candidate work:** extract `EngineSlot` from `src/swapper.py:85-108` and the lifecycle mixins; keep old attribute names as properties.
 - **Dependencies / risks:** prerequisite for every later milestone, bounded to a refactor. Cancellation and cleanup paths are the riskiest part.
 
@@ -54,4 +54,5 @@ Agreed rules (owner, 2026-12-20; scoping in `artifacts/P-20261220-02/plan.md`):
   - [ ] docs/CONTROL.md, ARCHITECTURE.md, CLI.md and a decision entry describe the mode; README mentions it.
 
 ## Progress
-- 2026-12-20: roadmap created from scoping `artifacts/P-20261220-02/plan.md`. Next: milestone 1, task P-20261220-03.
+- 2026-12-20: roadmap created from scoping `artifacts/P-20261220-02/plan.md`. Milestone 1 started as P-20261220-03.
+- 2026-12-20: milestone 1 complete (P-20261220-03): `src/engine_slot.py` holds per-model state, registry capped at 1; full suite 1671 → 1671 passed, no test edits, independent review PASS (`artifacts/P-20261220-03/plan.md`). Carry into M2: `_cancelled_owner_outcome` must become per load/slot; `busy_requests` also counts queued requests (keep global or split); idle task is tied to its slot. Next: milestone 2.

@@ -65,12 +65,12 @@ class _SwapperAdmissionMixin:
         """Admit one model request without awaiting or taking the lock."""
         if self._shutting_down:
             return "outcome", _LoadOutcome("shutting_down")
-        if self._stop_only_operation is not None:
+        if self._slot.stop_only_operation is not None:
             return "outcome", _LoadOutcome("control_busy")
         if automatic and self._automatic_switch_blocks(model_name):
             return "outcome", _LoadOutcome("automatic_switch_disabled")
         if not self._swapping and model_name == self.active_model:
-            return "outcome", _LoadOutcome("success", self._current)
+            return "outcome", _LoadOutcome("success", self._slot.process)
 
         if not self._swapping:
             self._swapping = True
@@ -110,10 +110,10 @@ class _SwapperAdmissionMixin:
         self._waiters[future] = _Waiter(
             model_name, self._intent_generation
         )
-        readiness = self._readiness_task
+        readiness = self._slot.readiness_task
         if (
             readiness is not None
-            and self._readiness_model != model_name
+            and self._slot.readiness_model != model_name
             and not readiness.done()
         ):
             readiness.cancel()
@@ -247,7 +247,7 @@ class _SwapperAdmissionMixin:
         outcome = self._cancelled_owner_outcome
         self._cancelled_owner_outcome = None
         if outcome is None:
-            if self._current is not None and not self._healthy:
+            if self._slot.process is not None and not self._slot.healthy:
                 outcome = _LoadOutcome("process_cleanup_failed")
             else:
                 outcome = _LoadOutcome("cancelled")
@@ -335,10 +335,10 @@ class _SwapperAdmissionMixin:
                     # owner (notably idle unload).  If that work retained a
                     # handle after failed cleanup, establish cleanup outcome
                     # before publishing an irreversible waiter response.
-                    if self._current is not None:
+                    if self._slot.process is not None:
                         try:
                             await self._stop_tracked(
-                                self._current, record_stop=False
+                                self._slot.process, record_stop=False
                             )
                         except ProcessStopError:
                             outcome = _LoadOutcome(
