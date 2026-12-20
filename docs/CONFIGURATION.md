@@ -152,7 +152,9 @@ written.
   Variant state: qwen3.8-27b starts on default 'text'; saved variant 'vision' no longer exists
   ```
 
-  The last line is a warning; the others are info lines.
+  The last line is a warning; the others are info lines. A saved entry whose
+  pick was, and still is, the YAML default logs nothing, the same as a missing
+  entry.
 
 - **Problems never stop the switcher.** A missing file is normal (all
   defaults, no message). An unreadable or invalid file logs a warning and

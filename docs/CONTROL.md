@@ -87,7 +87,7 @@ The model body is `{"model": name}` or, for a variant model, `{"model": name, "v
 
 Changing a positive idle timeout restarts the countdown from the update time when a healthy model is idle; zero disables idle unload. Cleanup already in progress still finishes. Manual switches and unloads preserve the existing model-change behavior and may interrupt in-flight requests using the previous process; the panel shows the in-flight count but does not drain requests.
 
-All control settings are process-local; a [config reload](#reloading-the-config) does not change them. Restart restores the command-line `--automatic-switch` value (off unless given), the command-line `--quick-switch` value, and the command-line `--idle-timeout` value; no YAML is changed. Variant models are the exception: a restart starts on the last picked variant unless its YAML `default:` changed since ([remembered variant](CONFIGURATION.md#remembered-variant)).
+All control settings are process-local; a [config reload](#reloading-the-config) does not change them. Restart restores the command-line `--automatic-switch` value (off unless given), the command-line `--quick-switch` value, and the command-line `--idle-timeout` value; no YAML is changed. Variant models are the exception: a restart starts on the last picked variant unless its YAML `default:` changed since or that variant no longer exists ([remembered variant](CONFIGURATION.md#remembered-variant)).
 
 ### Automatic switching
 

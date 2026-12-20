@@ -72,6 +72,19 @@ class TestRestore:
         assert config.resolve("qwen") == "qwen@vision"
         assert "qwen restored to variant 'vision'" in caplog.text
 
+    def test_saved_default_pick_restores_silently(self, tmp_path, caplog):
+        config = _config(tmp_path)
+        path = _state(tmp_path, "text", default="text")
+        caplog.set_level(logging.INFO)
+        store = VariantStateStore(path)
+        store.restore(config)
+        assert config.variants["qwen"].active == "text"
+        assert "restored" not in caplog.text
+        assert store._picks["qwen"] == {"active": "text", "default": "text"}
+        os.utime(path, ns=(1, 1))
+        store.save(config)
+        assert path.stat().st_mtime_ns == 1
+
     def test_changed_default_wins_and_is_logged(self, tmp_path, caplog):
         config = _config(tmp_path, default="vision",
                          names=("text", "vision", "big"))

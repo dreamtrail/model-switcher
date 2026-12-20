@@ -116,10 +116,13 @@ class VariantStateStore:
             elif saved_default == group.default:
                 group.active = active
                 self._picks[name] = dict(entry)
-                logger.info(
-                    "Variant state: %s restored to variant '%s'",
-                    name, active,
-                )
+                # Log only a real pick; a saved default is silent like a
+                # missing entry.
+                if active != group.default:
+                    logger.info(
+                        "Variant state: %s restored to variant '%s'",
+                        name, active,
+                    )
             elif active == group.default:
                 # The default changed to the saved variant: it is both
                 # the pick and the default, so nothing is ignored.
