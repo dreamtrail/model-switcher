@@ -111,3 +111,4 @@
 - [P-20261220-09] R-20261220-multi-engine: integrate roadmap/multi-engine into master — DONE 2026-12-20 14:35 +0900
 - [P-20261220-10] Hygiene(refactor): split src/control.py (1124 lines; panel HTML/JS grew in R-20261220-multi-engine M3) — DONE 2026-12-20 14:44 +0900
 - [P-20261220-11] Hygiene(refactor): split src/swapper_lifecycle.py (1004 lines) — DONE 2026-12-20 14:52 +0900
+- [P-20260923-05] Constrain default pytest discovery to maintained tests; root collection currently includes historical tests under ignored artifacts/ — DONE 2026-12-20 14:56 +0900
