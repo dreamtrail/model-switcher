@@ -1,0 +1,57 @@
+# Roadmap: multi-engine
+
+- **Roadmap ID:** R-20261220-multi-engine
+- **Status:** active
+- **Branch:** roadmap/multi-engine
+- **Base:** master @ c21d0e7
+- **Integration target:** master
+
+## Outcome
+With `--multi-engine`, several model servers run at the same time. The user starts and stops each one on `/control` or with the control API; the switcher routes each request to its model's engine. Without the flag, the switcher behaves exactly as today, including automatic and quick switching.
+
+Agreed rules (owner, 2026-12-20; scoping in `artifacts/P-20261220-02/plan.md`):
+- The mode is chosen at startup with `--multi-engine`; it is not a runtime setting.
+- A request without a model goes to the only running engine; with several running it gets 400.
+- One variant per model: starting another variant of a model stops the running one first.
+- A request for a stopped model starts it only when no engine is running; otherwise it gets the existing "not running" error.
+- Automatic and quick switching are single-mode only.
+- New endpoints `PUT`/`DELETE /api/v1/control/engines/{model}`; existing endpoints and state keys keep working; GET state adds an `engines` list.
+- Shutdown stops engines in parallel; `control_busy` applies only to the affected engine.
+- Upstream log lines get a `[model]` prefix in multi mode only.
+
+## Non-goals
+- No VRAM or memory tracking, no automatic eviction.
+- No switching between modes at runtime.
+- No YAML top-level settings.
+- No change to single mode behavior, API responses or logs.
+
+## Milestones
+### 1. Per-engine slot, single mode unchanged
+- **Status:** pending
+- **Acceptance:**
+  - [ ] Per-model state (process, health, in-flight, idle timer, start/stop/cleanup tasks) lives in one slot object; the swapper holds a registry of slots capped at 1.
+  - [ ] No behavior change: full test suite passes with no test logic changes beyond renames needed by the refactor.
+- **Candidate work:** extract `EngineSlot` from `src/swapper.py:85-108` and the lifecycle mixins; keep old attribute names as properties.
+- **Dependencies / risks:** prerequisite for every later milestone, bounded to a refactor. Cancellation and cleanup paths are the riskiest part.
+
+### 2. Two engines serve requests at once
+- **Status:** pending
+- **Acceptance:**
+  - [ ] Real-process E2E: with `--multi-engine`, start two models through the new endpoints, requests to each reach the right engine, stop one, the other keeps serving.
+  - [ ] Routing, variant, auto-start-when-idle, per-engine idle timeout, parallel shutdown and reload (`running_changed` per engine) follow the agreed rules, covered by tests.
+  - [ ] Engine-metrics polling works per engine.
+- **Candidate work:** registry without the cap; new control endpoints; `engines` list in state.
+
+### 3. Control panel per engine
+- **Status:** pending
+- **Acceptance:**
+  - [ ] In multi mode, `/control` lists engines with state and a Start/Stop button each; switching settings are hidden; single mode panel unchanged.
+
+### 4. Stats, logs and docs
+- **Status:** pending
+- **Acceptance:**
+  - [ ] Stats page and `/stats/json` show all running engines; upstream lines carry `[model]` in multi mode.
+  - [ ] docs/CONTROL.md, ARCHITECTURE.md, CLI.md and a decision entry describe the mode; README mentions it.
+
+## Progress
+- 2026-12-20: roadmap created from scoping `artifacts/P-20261220-02/plan.md`. Next: milestone 1, task P-20261220-03.
