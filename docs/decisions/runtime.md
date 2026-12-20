@@ -231,3 +231,36 @@ User asked for Basalt support on 2026-12-19 and chose a generic recipe pinned to
 
 ### Verification Trade-off
 - **Use a deterministic loopback fake pinned to `v0.9.0`** — a stdlib HTTP/1.0 fake installed as `basalt` on `PATH` and launched through the unmodified `config.example.yaml` recipe covers the 503 `starting` → 200 `"loaded": false` → `"loaded": true` sequence (no request before `true`), JSON and SSE (keep-alive comment, finish chunk with `timings` and usage or `null` usage, usage-only chunk, `[DONE]`), server-timed prompt and generation speed, an `Origin` refusal, the 501 for `/v1/embeddings`, log levels, and a 1 s engine close that finishes only because of `stop_grace` (and is killed without it). Basalt is not installed, no model is downloaded, and no GPU is used; real-hardware behavior (load time, stop time, how the engine stops) is not verified, and [CONFIGURATION](../CONFIGURATION.md#basalt) documents a manual check.
+
+## P-20261220-02 — Multi-engine mode
+
+User asked on 2026-12-20 to let several model servers run at the same time and chose the rules below in chat; the work was delivered as roadmap R-20261220-multi-engine (P-20261220-03 to P-20261220-08). User-facing rules: [Multi-engine mode](../CONTROL.md#multi-engine-mode).
+
+### Scope
+- **No VRAM management** — the switcher does not check whether engines fit in GPU memory and never stops one model to make room for another. The user starts and stops engines on `/control` or with the control API.
+- **Automatic switching stays, for single mode only** — the user kept it because "there may still be legit usage". Single mode stays the default and unchanged, including automatic and quick switching.
+- **Mode chosen at startup** — a `--multi-engine` flag, not a runtime setting: `PUT /api/v1/control/settings` always takes exactly three keys, and the config has no top-level settings. Combined with `--automatic-switch` or `--quick-switch` it is a usage error (exit 2); turning either switch on at runtime gets 400 `setting_not_supported`.
+
+### Request Rules
+- **A stopped model starts only when no engine is in use** — so the first request after a quiet period still loads its model. With any engine running, loading, stopping, or stuck after a failed stop, the request gets 409 `engine_not_running` instead of starting a second engine on its own.
+- **Model-less requests** go to the only running engine; with several running they get 400 `model_required`.
+- **One variant per model** — starting another variant of a model stops that model's running variant first; other engines are untouched.
+- **Crashed engines are not counted** — an engine whose process exited does not count as "the only engine", does not block a start, and is left out of `engines`. It stays registered so a later start, stop, or shutdown still runs its hook. A first version counted it, which made `DELETE /api/v1/control/model` refuse with one live engine; review caught it and it was fixed before commit.
+
+### Control API
+- **New per-engine paths** `PUT`/`DELETE /api/v1/control/engines/{model}` (404 in single mode). The old endpoints keep working: `PUT /api/v1/control/model` starts without stopping others, and the body-less `DELETE /api/v1/control/model` stops the only engine or gets 409 `several_engines_running`.
+- **Additive state** — `engines` in both modes (none or one entry in single mode), `multi_engine: true` in multi mode only. Single-mode scalar keys are unchanged. Engine entries carry no port, because the control state never exposes ports (the earlier privacy contract wins over the first plan, which listed one).
+- **Reload per engine** — every running engine keeps its old settings until it stops; `running_changed` stays a bool and `running_changed_models` (multi mode only) names the engines.
+- **`control_busy` per engine** — one engine's start or stop is never refused because another is busy. Config reload stays global: refused while any engine loads or stops.
+
+### Logs and Stats
+- **`[model]` prefix on upstream lines, multi mode only** — several engines share one log. The level is read from the original line, so backend level markers still work. Single-mode output is unchanged.
+- **Stats** — `/stats/json` adds `running_models` (model ids) in multi mode only, and the global live rate sums the generating engines' counter rates when each has one. The dashboard marks every running engine.
+
+### Accepted Differences
+- **A client disconnect does not cancel a start** — requests join one shared load task per engine, so the engine keeps loading and later follows its idle timeout.
+- **No limit on requests waiting for a start** — single mode allows 10 waiting requests (`MAX_QUEUE`) and answers more with 503.
+- **Shutdown stops all engines in parallel**, each with its own hook and stop grace.
+
+### Verification Trade-off
+- **Fake model servers, real processes** — real-process E2E tests (`tests/test_multi_engine_e2e.py`) start fake HTTP servers through the real config loader, process start/stop, health checks, proxy, and control API; unit tests cover each rule. The panel and stats page were checked in a real browser against fake engines, and single-mode output was compared with the previous commit (same JSON keys, log lines, and rendered pages). No real model servers or GPUs were used.

@@ -1,7 +1,7 @@
 # Roadmap: multi-engine
 
 - **Roadmap ID:** R-20261220-multi-engine
-- **Status:** active
+- **Status:** ready-to-integrate
 - **Branch:** roadmap/multi-engine
 - **Base:** master @ c21d0e7
 - **Integration target:** master
@@ -48,10 +48,10 @@ Agreed rules (owner, 2026-12-20; scoping in `artifacts/P-20261220-02/plan.md`):
   - [x] In multi mode, `/control` lists engines with state and a Start/Stop button each; switching settings are hidden; single mode panel unchanged.
 
 ### 4. Stats, logs and docs
-- **Status:** in-progress
+- **Status:** complete
 - **Acceptance:**
   - [x] Stats page and `/stats/json` show all running engines; upstream lines carry `[model]` in multi mode.
-  - [ ] docs/CONTROL.md, ARCHITECTURE.md, CLI.md and a decision entry describe the mode; README mentions it.
+  - [x] docs/CONTROL.md, ARCHITECTURE.md, CLI.md and a decision entry describe the mode; README mentions it.
 
 ## Progress
 - 2026-12-20: roadmap created from scoping `artifacts/P-20261220-02/plan.md`. Milestone 1 started as P-20261220-03.
@@ -60,3 +60,4 @@ Agreed rules (owner, 2026-12-20; scoping in `artifacts/P-20261220-02/plan.md`):
 - 2026-12-20: milestone 2 complete. P-20261220-05 done: per-engine reload (`running_changed_models` in multi mode), one engine-metrics poller per engine, per-engine control_busy tests, crashed/failed-stop slot leftovers; full suite 1711 passed; review PASS (`artifacts/P-20261220-05/plan.md`). For M3: the panel reload note uses singular generic text when several engines run (src/control.py:818-825). Next: milestone 3 (control panel per engine).
 - 2026-12-20: milestone 3 complete. P-20261220-06 done: multi-mode `/control` with a row per model (state badge, in-flight, Start/Stop, variant picker), switch settings hidden, reload note names engines; single-mode panel pixel-identical; full suite 1720 passed; review PASS (`artifacts/P-20261220-06/plan.md`). Leftovers for M4: picker blank when a reload removed the running variant; no test that Stop on a removed engine sends DELETE; Lifecycle sub-line says "No model loaded" in multi idle. Next: milestone 4 (P-20261220-07).
 - 2026-12-20: P-20261220-07 done: `/stats/json` `running_models` (multi only), overall live rate sums decoding engines, stats page marks every running engine, `[model]` upstream log prefix in multi mode, panel leftovers fixed; single mode output identical to before; full suite 1745 passed; review PASS (`artifacts/P-20261220-07/plan.md`). Next: P-20261220-08 docs.
+- 2026-12-20: milestone 4 complete. P-20261220-08 done: multi-engine docs in CONTROL, CLI, ARCHITECTURE, STATISTICS, CONFIGURATION, decision entry, README; 24 claims checked against src, 160 links 0 broken; review PASS (`artifacts/P-20261220-08/plan.md`). Combined check: code unchanged since 5b47cb1, whose full suite passed (1745, `artifacts/P-20261220-07/reviewer-01-full-suite.txt`). Status: ready-to-integrate into master; merge and push need the owner's go-ahead.

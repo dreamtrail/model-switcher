@@ -2,7 +2,7 @@
 
 Automatic model swapping reverse proxy for local AI servers. Point your client at the switcher, and it handles starting, stopping, and routing to the correct model — no manual intervention needed.
 
-By default a request loads its model when none is running, but does not replace a running model with another one. Start with `--automatic-switch` (or turn it on in the control panel) to let requests switch models: see [Automatic switching](docs/CONTROL.md#automatic-switching).
+By default a request loads its model when none is running, but does not replace a running model with another one. Start with `--automatic-switch` (or turn it on in the control panel) to let requests switch models: see [Automatic switching](docs/CONTROL.md#automatic-switching). To run several models at once and start and stop each one yourself, start with `--multi-engine`: see [Multi-engine mode](docs/CONTROL.md#multi-engine-mode).
 
 ## Quick Start
 
@@ -44,7 +44,7 @@ curl http://localhost:8080/v1/chat/completions \
 ## Documentation
 
 - [CONFIGURATION](docs/CONFIGURATION.md): the YAML config, shutdown hooks, stop grace, model variants, and launch recipes for each backend.
-- [CONTROL](docs/CONTROL.md): automatic and quick switching, the `/control` panel, the runtime API, and config reload.
+- [CONTROL](docs/CONTROL.md): automatic and quick switching, the `/control` panel, the runtime API, config reload, and multi-engine mode.
 - [STATISTICS](docs/STATISTICS.md): what `/stats` and `/stats/json` show and how each speed is measured.
 - [CLI](docs/CLI.md): command-line flags, timeouts, SSE keepalives, upstream connections, and API endpoints.
 - [ARCHITECTURE](docs/ARCHITECTURE.md): request flow, idle VRAM release, log output, and shutdown.

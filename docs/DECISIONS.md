@@ -4,7 +4,7 @@ Complete decision records, grouped by topic. Records remain in their original re
 
 - [Archive before P-20260925](decisions/archive.md): original architecture, backend, metrics, switching, and control API decisions.
 - [Statistics and dashboard decisions](decisions/stats.md): recent metrics, dashboard, and matching control-panel presentation.
-- [Backend and runtime decisions](decisions/runtime.md): recent backend integration, proxy behavior, variants, and config reload.
+- [Backend and runtime decisions](decisions/runtime.md): recent backend integration, proxy behavior, variants, config reload, and multi-engine mode.
 
 ## Record index
 
@@ -41,3 +41,4 @@ Complete decision records, grouped by topic. Records remain in their original re
 - [P-20261114-01 — Live Generation Rate: Engine Counter and 5 s Window](decisions/stats.md#p-20261114-01--live-generation-rate-engine-counter-and-5-s-window)
 - [P-20261116-03 / P-20261116-06 — Prompt tok, PP %, loaded dot, 84rem /stats](decisions/stats.md#p-20261116-03--p-20261116-06--prompt-tok-pp--loaded-dot-84rem-stats)
 - [P-20261219-01 — Basalt Compatibility](decisions/runtime.md#p-20261219-01--basalt-compatibility)
+- [P-20261220-02 — Multi-engine mode](decisions/runtime.md#p-20261220-02--multi-engine-mode)

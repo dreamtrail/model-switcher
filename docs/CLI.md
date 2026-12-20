@@ -10,9 +10,10 @@ Every command-line flag with its default, stream timeouts and keepalives, upstre
 | `--host` | `127.0.0.1` | Bind address |
 | `--port` | `8080` | Listen port |
 | `--timeout` | `60` | For positive values: total swap/non-stream timeout and stream connection/read-inactivity timeout (seconds); streams have no total lifetime limit |
-| `--idle-timeout` | `30m` | Unload idle model after duration (`900`, `900s`, `15m`, `1h`; `0` disables) |
+| `--idle-timeout` | `30m` | Unload idle model after duration (`900`, `900s`, `15m`, `1h`; `0` disables); in multi-engine mode each engine has its own timer |
 | `--automatic-switch` | off | Let a request for another model replace the running model; when off, a request still loads its model if none is running ([details](CONTROL.md#automatic-switching)) |
 | `--quick-switch` | off | Let a newer different-model request supersede a model that is still loading |
+| `--multi-engine` | off | Run several models at once, one engine per model, started and stopped on `/control` or with the control API; a request starts its model only while no engine runs ([details](CONTROL.md#multi-engine-mode)). Combined with `--automatic-switch` or `--quick-switch` it is a usage error (exit code 2) |
 | `--sse-keepalive` | `15` | Seconds without stream data before the switcher sends the client an SSE keepalive comment (fractions allowed; `0` disables) |
 | `--upstream-keepalive` | `4` | Seconds an idle pooled connection to the upstream stays open before the switcher closes it (fractions allowed; must be above `0`) ([details](#upstream-connections)) |
 | `--timestamp` | off | Include timestamps in log output |
@@ -43,4 +44,5 @@ Trade-off: if the upstream received the whole request and then dropped the conne
 
 - `GET /v1/models` — list available models (from the config, updated by a [reload](CONTROL.md#reloading-the-config); a [variant model](CONFIGURATION.md#model-variants) appears once under its public name)
 - `GET /models` — alias for `/v1/models`
-- `* /{path:.*}` — proxied to the active upstream model
+- `* /{path:.*}` — proxied to the active upstream model; in [multi-engine mode](CONTROL.md#requests-in-multi-engine-mode), to the engine of the requested model
+- `PUT /api/v1/control/engines/{model}` and `DELETE /api/v1/control/engines/{model}` — start or stop one engine, multi-engine mode only ([details](CONTROL.md#engine-endpoints)); the other control routes are listed in [CONTROL](CONTROL.md#control-panel-and-runtime-api)

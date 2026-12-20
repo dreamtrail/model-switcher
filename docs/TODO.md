@@ -2,7 +2,6 @@
 
 ## NEXT
 
-- [P-20261220-08] R-20261220-multi-engine M4b: docs for multi-engine mode (CONTROL, ARCHITECTURE, CLI, CONFIGURATION/STATISTICS where affected, decision entry, README)
 - [P-20260612-03] Add integration test for full lifecycle (start → request → swap → shutdown)
 - [P-20260612-04] Add `--help` man-page style output and CLI examples to docs/CLI.md
 - [P-20261006-02] Docs sweep: `exec` wording (CONFIGURATION.md:236,335: signal goes to the group; gain is the tracked pid); STATISTICS.md:9 "Cache hit %" → "Cache"; CLI.md bare-`\r` keepalive note and aiohttp retry version; CONFIGURATION.md:303 vague "or another setup" (notes: artifacts/P-20261006-02/notes.md)

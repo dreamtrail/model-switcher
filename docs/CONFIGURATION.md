@@ -135,7 +135,9 @@ written.
 ```
 
 - **Written** when you pick a variant on `/control` or with
-  `PUT /api/v1/control/model` (`{"model": ..., "variant": ...}`), and after a
+  `PUT /api/v1/control/model` (`{"model": ..., "variant": ...}`) or, in
+  [multi-engine mode](CONTROL.md#engine-endpoints),
+  `PUT /api/v1/control/engines/{model}` (`{"variant": ...}`), and after a
   config reload that changes what it holds (for example the active variant
   was removed, so the entry fell back to `default:`). It is written only when
   something changed, through a temp file in the same folder, so a crash never
