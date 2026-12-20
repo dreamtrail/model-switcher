@@ -2,7 +2,6 @@
 
 ## NEXT
 
-- [P-20261220-10] Hygiene(refactor): split src/control.py (1124 lines; panel HTML/JS grew in R-20261220-multi-engine M3)
 - [P-20261220-11] Hygiene(refactor): split src/swapper_lifecycle.py (1004 lines)
 - [P-20260612-03] Add integration test for full lifecycle (start → request → swap → shutdown)
 - [P-20260612-04] Add `--help` man-page style output and CLI examples to docs/CLI.md

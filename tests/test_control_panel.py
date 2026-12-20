@@ -81,7 +81,8 @@ class TestPanelHttpAndStaticSafety:
     def test_control_module_does_not_import_config_process_or_new_dependencies(self):
         stdlib = {"__future__", "json", "math", "typing", "urllib"}
         allowed = {
-            "control.py": stdlib | {"aiohttp", "src.page_css"},
+            "control.py": stdlib | {"aiohttp", "src.control_page"},
+            "control_page.py": stdlib | {"src.page_css"},
             "page_css.py": stdlib,
         }
         for name, permitted in allowed.items():
