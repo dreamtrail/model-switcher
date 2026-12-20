@@ -4,6 +4,8 @@
 
 ## DISCOVERED
 
+- [P-20261220-13] CLI has no `--verbose`/`--quiet`; logging is fixed at INFO (src/cli.py); found by P-20260612-04 (see `artifacts/P-20260612-04/plan.md` § Inspect)
+- [P-20261220-12] docs/CONFIGURATION.md Basalt launcher line still explains `exec` as "so SIGTERM reaches the server"; TabbyAPI/TensorFold now say tracked pid/exit code (see `artifacts/P-20261006-02/plan.md` § Independent review)
 - [P-20261219-02] Basalt log gaps: `bin/basalt` launcher error lines (basalt::log::error) and `engine_echo` lines were not read at v0.9.0, so they may log as info (see `artifacts/P-20261219-01/plan.md` § Independent review 1)
 - [P-20261116-14] Upstream body parsing (`_extract_usage` src/proxy.py:268, SSE events :352) doesn't catch RecursionError; a deeply nested model-server reply could still raise (see `artifacts/P-20261116-13/plan.md` § Independent review)
 - [P-20261114-02] Engine live-rate minors: an unexpected poll error stops polling until the next decode (restart clears samples); over-cap /metrics body re-read each second after a good probe (notes: artifacts/P-20261114-02/notes.md) (see `artifacts/P-20261114-01/plan.md`)
