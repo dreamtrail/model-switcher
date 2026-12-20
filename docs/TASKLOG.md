@@ -108,3 +108,4 @@
 - [P-20261220-06] R-20261220-multi-engine M3: `/control` panel per engine in multi mode (record: artifacts/P-20261220-06/plan.md) — DONE 2026-12-20 13:32 +0900
 - [P-20261220-07] R-20261220-multi-engine M4a: stats for several engines, `[model]` log prefix, panel leftovers (record: artifacts/P-20261220-07/plan.md) — DONE 2026-12-20 13:49 +0900
 - [P-20261220-08] R-20261220-multi-engine M4b: multi-engine docs (record: artifacts/P-20261220-08/plan.md) — DONE 2026-12-20 14:01 +0900
+- [P-20261220-09] R-20261220-multi-engine: integrate roadmap/multi-engine into master — DONE 2026-12-20 14:35 +0900
