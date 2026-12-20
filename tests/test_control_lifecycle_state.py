@@ -115,6 +115,12 @@ class TestLifecycleStatePriority:
                     "quick_switch": False,
                     "idle_timeout_seconds": 0.0,
                 },
+                "engines": [{
+                    "model": "b",
+                    "variant": None,
+                    "lifecycle": "loading",
+                    "inflight_requests": 0,
+                }],
             }
             release_stop.set()
             assert await asyncio.wait_for(task, 1) == "success"

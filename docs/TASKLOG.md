@@ -103,3 +103,4 @@
 - [P-20261219-01] Basalt backend support (v0.9.0): recipe, `[server]` log rule, compat test — DONE 2026-12-19 09:57 +0900
 - [P-20261116-08] Variant state minors: no "restored" log for a saved pick that is the default; CONTROL.md names the removed-variant fallback (record: artifacts/P-20261220-01/plan.md) — DONE 2026-12-20 11:08 +0900
 - [P-20261220-03] R-20261220-multi-engine M1: per-model state moved into EngineSlot; single mode unchanged (record: artifacts/P-20261220-03/plan.md) — DONE 2026-12-20 12:14 +0900
+- [P-20261220-04] R-20261220-multi-engine M2a: `--multi-engine` core, per-engine endpoints, routing, variants, shutdown of all (record: artifacts/P-20261220-04/plan.md) — DONE 2026-12-20 13:04 +0900

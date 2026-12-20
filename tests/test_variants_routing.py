@@ -330,6 +330,7 @@ class TestControlVariantSwitch:
                 "quick_switch": False,
                 "idle_timeout_seconds": 0.0,
             },
+            "engines": [],
         }
 
 

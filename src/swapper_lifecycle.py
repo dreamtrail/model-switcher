@@ -15,6 +15,7 @@ import yaml
 from src.config import (
     Config, ModelConfig, fill_port_placeholder, find_free_port, load_config,
 )
+from src.engine_slot import EngineSlot
 from src.port_rewrite import (
     cleanup_temp_dir, is_script_command, rewrite_command,
 )
@@ -67,28 +68,42 @@ class _SwapperLifecycleMixin:
             raise _ShuttingDown
         raise _SwapSuperseded
 
-    def _commit_started_handle(self, handle: ProcessHandle) -> None:
-        self._slot.process = handle
-        self._slot.model_name = handle.model_name
-        self._slot.healthy = False
-        self._slot.cleanup_failed = False
+    def _commit_started_handle(
+        self, handle: ProcessHandle, slot: EngineSlot | None = None
+    ) -> None:
+        slot = self._slot if slot is None else slot
+        slot.process = handle
+        slot.model_name = handle.model_name
+        slot.healthy = False
+        slot.cleanup_failed = False
         self.stats.record_model_start(handle.model_name)
 
     def _commit_stopped_handle(
-        self, handle: ProcessHandle, *, record_stop: bool
+        self,
+        handle: ProcessHandle,
+        *,
+        record_stop: bool,
+        slot: EngineSlot | None = None,
     ) -> None:
+        slot = self._slot if slot is None else slot
         if record_stop:
             self.stats.record_model_stop(handle.model_name)
-        if self._slot.process is handle:
-            self._slot.process = None
-            self._slot.model_name = None
-            self._slot.healthy = False
-            self._slot.cleanup_failed = False
+        if slot.process is handle:
+            slot.process = None
+            slot.model_name = None
+            slot.healthy = False
+            slot.cleanup_failed = False
 
     async def _stop_tracked(
-        self, handle: ProcessHandle, *, record_stop: bool
+        self,
+        handle: ProcessHandle,
+        *,
+        record_stop: bool,
+        slot: EngineSlot | None = None,
     ) -> None:
         """Join one owned attempt; retry only unfinished cleanup stages."""
+        slot = self._slot if slot is None else slot
+
         async def stop_and_commit() -> None:
             failed = False
             try:
@@ -103,12 +118,14 @@ class _SwapperLifecycleMixin:
                 except Exception:
                     failed = True
             if failed:
-                if self._slot.process is handle:
-                    self._slot.healthy = False
-                    self._slot.cleanup_failed = True
+                if slot.process is handle:
+                    slot.healthy = False
+                    slot.cleanup_failed = True
                 raise ProcessStopError("Model lifecycle cleanup failed") from None
             if not handle.cleanup_committed:
-                self._commit_stopped_handle(handle, record_stop=record_stop)
+                self._commit_stopped_handle(
+                    handle, record_stop=record_stop, slot=slot
+                )
                 handle.cleanup_committed = True
 
         task = handle.cleanup_task
@@ -117,7 +134,7 @@ class _SwapperLifecycleMixin:
                 stop_and_commit(), name=f"stop-{handle.model_name}"
             )
             handle.cleanup_task = task
-        self._slot.cleanup_task = task
+        slot.cleanup_task = task
         cancelled = None
         try:
             # Repeated cancellation must never propagate into the owned task.
@@ -134,8 +151,8 @@ class _SwapperLifecycleMixin:
                 raise cancelled
             task.result()
         finally:
-            if self._slot.cleanup_task is task and task.done():
-                self._slot.cleanup_task = None
+            if slot.cleanup_task is task and task.done():
+                slot.cleanup_task = None
 
     async def _start_tracked(
         self,
@@ -146,12 +163,14 @@ class _SwapperLifecycleMixin:
         *,
         managed: bool,
         mc: ModelConfig,
+        slot: EngineSlot | None = None,
     ) -> ProcessHandle:
         """Start a process without allowing owner cancellation to orphan it.
 
         ``mc`` is the entry resolved before any await, so a config reload
         during the stop of the previous model cannot change what starts.
         """
+        slot = self._slot if slot is None else slot
         shutdown_cmd, shutdown_timeout = mc.shutdown_cmd, mc.shutdown_timeout
         stop_grace = mc.stop_grace
 
@@ -163,7 +182,7 @@ class _SwapperLifecycleMixin:
             return handle
 
         task = asyncio.create_task(spawn(), name=f"start-{model_name}")
-        self._slot.spawn_task = task
+        slot.spawn_task = task
         try:
             try:
                 handle = await asyncio.shield(task)
@@ -176,39 +195,39 @@ class _SwapperLifecycleMixin:
                             continue
                     handle = task.result()
                 except asyncio.CancelledError:
-                    self._cancelled_owner_outcome = (
+                    slot.cancelled_owner_outcome = (
                         self._intent_outcome(generation)
                         if managed
                         else _LoadOutcome("model_start_failed")
                     )
-                    if self._cancelled_owner_outcome is None:
-                        self._cancelled_owner_outcome = _LoadOutcome(
+                    if slot.cancelled_owner_outcome is None:
+                        slot.cancelled_owner_outcome = _LoadOutcome(
                             "model_start_failed"
                         )
                     raise cancel_exc
                 except Exception:
-                    self._cancelled_owner_outcome = (
+                    slot.cancelled_owner_outcome = (
                         self._intent_outcome(generation)
                         if managed
                         else _LoadOutcome("model_start_failed")
                     )
-                    if self._cancelled_owner_outcome is None:
-                        self._cancelled_owner_outcome = _LoadOutcome(
+                    if slot.cancelled_owner_outcome is None:
+                        slot.cancelled_owner_outcome = _LoadOutcome(
                             "model_start_failed"
                         )
                     raise cancel_exc
 
-                self._commit_started_handle(handle)
+                self._commit_started_handle(handle, slot)
                 try:
                     await self._stop_tracked(
-                        handle, record_stop=not self._shutting_down
+                        handle, record_stop=not self._shutting_down, slot=slot
                     )
                 except ProcessStopError:
-                    self._cancelled_owner_outcome = _LoadOutcome(
+                    slot.cancelled_owner_outcome = _LoadOutcome(
                         "process_cleanup_failed"
                     )
                 else:
-                    self._cancelled_owner_outcome = (
+                    slot.cancelled_owner_outcome = (
                         self._intent_outcome(generation)
                         if managed
                         else None
@@ -223,24 +242,39 @@ class _SwapperLifecycleMixin:
                 logger.error("Could not start model %s: %s", model_name, exc)
                 raise _ModelStartFailed from exc
         finally:
-            if self._slot.spawn_task is task and task.done():
-                self._slot.spawn_task = None
+            if slot.spawn_task is task and task.done():
+                slot.spawn_task = None
 
-        self._commit_started_handle(handle)
+        self._commit_started_handle(handle, slot)
         return handle
 
     async def _cleanup_for_terminal_outcome(
-        self, handle: ProcessHandle, *, record_stop: bool
+        self,
+        handle: ProcessHandle,
+        *,
+        record_stop: bool,
+        slot: EngineSlot | None = None,
     ) -> None:
         try:
-            await self._stop_tracked(handle, record_stop=record_stop)
+            await self._stop_tracked(
+                handle, record_stop=record_stop, slot=slot
+            )
         except ProcessStopError as exc:
             raise _CleanupFailed from exc
 
     async def _ensure_model(
-        self, model_name: str, intent_generation: int | None = None
+        self,
+        model_name: str,
+        intent_generation: int | None = None,
+        *,
+        slot: EngineSlot | None = None,
     ) -> ProcessHandle:
-        """Ensure the named model is running and healthy under the lock."""
+        """Ensure the named model is running and healthy under the lock.
+
+        ``slot`` is the engine to use (default: the single-mode slot); a
+        different model already running in it is stopped first.
+        """
+        slot = self._slot if slot is None else slot
         managed = intent_generation is not None
         generation = (
             self._intent_generation
@@ -250,12 +284,12 @@ class _SwapperLifecycleMixin:
         self._raise_for_intent(generation, managed=managed)
 
         if (
-            self._slot.model_name == model_name
-            and self._slot.process is not None
-            and is_running(self._slot.process)
-            and self._slot.healthy
+            slot.model_name == model_name
+            and slot.process is not None
+            and is_running(slot.process)
+            and slot.healthy
         ):
-            return self._slot.process
+            return slot.process
 
         # Resolve the entry once; everything after the awaits below uses
         # this object, never a fresh lookup in a possibly reloaded config.
@@ -265,16 +299,18 @@ class _SwapperLifecycleMixin:
 
         swap_started: float | None = None
         stop_s: float | None = None
-        if self._slot.process:
-            self._slot.idle_generation += 1
-            self._cancel_idle_timer()
+        if slot.process:
+            slot.idle_generation += 1
+            self._cancel_idle_timer(slot=slot)
             logger.info(
-                "Swapping from %s to %s", self._slot.model_name, model_name
+                "Swapping from %s to %s", slot.model_name, model_name
             )
             swap_started = time.monotonic()
             try:
                 await self._stop_tracked(
-                    self._slot.process, record_stop=not self._shutting_down
+                    slot.process,
+                    record_stop=not self._shutting_down,
+                    slot=slot,
                 )
             except ProcessStopError as exc:
                 raise _CleanupFailed from exc
@@ -287,14 +323,14 @@ class _SwapperLifecycleMixin:
         load_started = time.monotonic()
         try:
             handle = await self._start_until_healthy(
-                model_name, mc, generation, managed
+                model_name, mc, generation, managed, slot=slot
             )
         except BaseException as exc:
-            bucket, kind = self._load_failure_kind(exc)
+            bucket, kind = self._load_failure_kind(exc, slot)
             self.stats.record_load_outcome(model_name, bucket, kind)
             raise
 
-        self._slot.healthy = True
+        slot.healthy = True
         self.stats.record_load(
             model_name,
             time.monotonic() - load_started,
@@ -305,7 +341,9 @@ class _SwapperLifecycleMixin:
             self.stats.record_swap(time.monotonic() - swap_started)
         return handle
 
-    def _load_failure_kind(self, exc: BaseException) -> tuple[str, str]:
+    def _load_failure_kind(
+        self, exc: BaseException, slot: EngineSlot | None = None
+    ) -> tuple[str, str]:
         """Map the exception ending a started load to (bucket, kind).
 
         Kinds mirror the owner outcome mapping in Swapper._acquire_model
@@ -321,10 +359,11 @@ class _SwapperLifecycleMixin:
             return "failed", "swap_timeout"
         if isinstance(exc, asyncio.CancelledError):
             # Read (not consume) the outcome the cancel path published.
-            outcome = self._cancelled_owner_outcome
+            slot = self._slot if slot is None else slot
+            outcome = slot.cancelled_owner_outcome
             if outcome is not None:
                 kind = outcome.kind
-            elif self._slot.process is not None and not self._slot.healthy:
+            elif slot.process is not None and not slot.healthy:
                 kind = "process_cleanup_failed"
             else:
                 kind = "cancelled"
@@ -339,8 +378,11 @@ class _SwapperLifecycleMixin:
         mc: ModelConfig,
         generation: int,
         managed: bool,
+        *,
+        slot: EngineSlot | None = None,
     ) -> ProcessHandle:
         """Start the model process and wait until its health check passes."""
+        slot = self._slot if slot is None else slot
         logger.info("Starting model %s", model_name)
         handle = await self._start_tracked(
             model_name,
@@ -349,13 +391,14 @@ class _SwapperLifecycleMixin:
             generation,
             managed=managed,
             mc=mc,
+            slot=slot,
         )
 
         try:
             self._raise_for_intent(generation, managed=managed)
         except (_SwapSuperseded, _ShuttingDown):
             await self._cleanup_for_terminal_outcome(
-                handle, record_stop=not self._shutting_down
+                handle, record_stop=not self._shutting_down, slot=slot
             )
             raise
 
@@ -367,8 +410,8 @@ class _SwapperLifecycleMixin:
             ),
             name=f"ready-{model_name}",
         )
-        self._slot.readiness_task = readiness
-        self._slot.readiness_model = model_name
+        slot.readiness_task = readiness
+        slot.readiness_model = model_name
         try:
             try:
                 await asyncio.shield(readiness)
@@ -379,7 +422,7 @@ class _SwapperLifecycleMixin:
                     handle.port,
                 )
                 await self._cleanup_for_terminal_outcome(
-                    handle, record_stop=not self._shutting_down
+                    handle, record_stop=not self._shutting_down, slot=slot
                 )
                 self._raise_for_intent(generation, managed=managed)
                 raise
@@ -398,17 +441,17 @@ class _SwapperLifecycleMixin:
                     pass
                 try:
                     await self._cleanup_for_terminal_outcome(
-                        handle, record_stop=not self._shutting_down
+                        handle, record_stop=not self._shutting_down, slot=slot
                     )
                 except _CleanupFailed:
                     if externally_cancelled:
-                        self._cancelled_owner_outcome = _LoadOutcome(
+                        slot.cancelled_owner_outcome = _LoadOutcome(
                             "process_cleanup_failed"
                         )
                         raise cancel_exc
                     raise
                 if externally_cancelled:
-                    self._cancelled_owner_outcome = (
+                    slot.cancelled_owner_outcome = (
                         self._intent_outcome(generation)
                         if managed
                         else None
@@ -418,66 +461,81 @@ class _SwapperLifecycleMixin:
                 raise
             except Exception:
                 await self._cleanup_for_terminal_outcome(
-                    handle, record_stop=not self._shutting_down
+                    handle, record_stop=not self._shutting_down, slot=slot
                 )
                 self._raise_for_intent(generation, managed=managed)
                 raise _ModelStartFailed from None
         finally:
-            if self._slot.readiness_task is readiness and readiness.done():
-                self._slot.readiness_task = None
-                self._slot.readiness_model = None
+            if slot.readiness_task is readiness and readiness.done():
+                slot.readiness_task = None
+                slot.readiness_model = None
 
         try:
             self._raise_for_intent(generation, managed=managed)
         except (_SwapSuperseded, _ShuttingDown):
             await self._cleanup_for_terminal_outcome(
-                handle, record_stop=not self._shutting_down
+                handle, record_stop=not self._shutting_down, slot=slot
             )
             raise
 
         return handle
 
-    def _schedule_idle_timer(self) -> None:
+    def _schedule_idle_timer(self, slot: EngineSlot | None = None) -> None:
         """Arm idle unload when enabled and no model requests are active."""
-        slot = self._slot
+        slot = self._slot if slot is None else slot
         if self.idle_timeout <= 0 or slot.active_requests > 0:
             return
         if slot.stop_only_operation is not None or self._swapping:
+            return
+        if slot.load_task is not None:
             return
         if not (slot.process and slot.healthy and is_running(slot.process)):
             return
 
         slot.idle_generation += 1
         generation = slot.idle_generation
-        self._cancel_idle_timer()
+        self._cancel_idle_timer(slot=slot)
         slot.idle_timer_expired = False
-        slot.idle_task = asyncio.create_task(
-            self._idle_unload_after_timeout(generation),
-            name="idle-unload",
+        unload = (
+            self._idle_unload_after_timeout(generation, slot)
+            if self.multi_engine
+            else self._idle_unload_after_timeout(generation)
         )
+        slot.idle_task = asyncio.create_task(unload, name="idle-unload")
 
-    def _cancel_idle_timer(self, *, force: bool = False) -> asyncio.Task | None:
+    def _cancel_idle_timer(
+        self, *, force: bool = False, slot: EngineSlot | None = None
+    ) -> asyncio.Task | None:
         """Cancel the pending idle timer if it has not started unloading."""
-        task = self._slot.idle_task
+        slot = self._slot if slot is None else slot
+        task = slot.idle_task
         if task is None:
             return None
         if task.done():
-            self._slot.idle_task = None
+            slot.idle_task = None
             return None
-        if force or not self._slot.idle_timer_expired:
-            self._slot.idle_task = None
+        if force or not slot.idle_timer_expired:
+            slot.idle_task = None
             task.cancel()
             return task
         return None
 
-    async def _idle_unload_after_timeout(self, generation: int) -> None:
-        """Stop the active model when it has been idle long enough."""
+    def _slot_lock(self, slot: EngineSlot) -> asyncio.Lock:
+        """Lock serializing lifecycle work: global in single mode, per
+        engine in multi-engine mode (so one engine's start or stop never
+        waits for another's)."""
+        return slot.lock if self.multi_engine else self._lock
+
+    async def _idle_unload_after_timeout(
+        self, generation: int, slot: EngineSlot | None = None
+    ) -> None:
+        """Stop the slot's model when it has been idle long enough."""
         current_task = asyncio.current_task()
-        slot = self._slot
+        slot = self._slot if slot is None else slot
         try:
             await asyncio.sleep(self.idle_timeout)
             slot.idle_timer_expired = True
-            async with self._lock:
+            async with self._slot_lock(slot):
                 if generation != slot.idle_generation:
                     return
                 if slot.active_requests > 0:
@@ -485,6 +543,8 @@ class _SwapperLifecycleMixin:
                 if self._shutting_down or self._swapping:
                     return
                 if slot.stop_only_operation is not None:
+                    return
+                if slot.load_task is not None:
                     return
                 if not (
                     slot.process and slot.healthy and is_running(slot.process)
@@ -505,7 +565,9 @@ class _SwapperLifecycleMixin:
                     slot.stop_only_operation = "idle"
                 try:
                     try:
-                        await self._stop_tracked(handle, record_stop=True)
+                        await self._stop_tracked(
+                            handle, record_stop=True, slot=slot
+                        )
                     except ProcessStopError as exc:
                         logger.error("Idle unload failed: %s", exc)
                 finally:
@@ -519,6 +581,7 @@ class _SwapperLifecycleMixin:
             slot.idle_timer_expired = False
             if slot.idle_task is current_task:
                 slot.idle_task = None
+            self._forget_engine_if_empty(slot)
 
     def control_apply_settings(
         self,
@@ -530,6 +593,8 @@ class _SwapperLifecycleMixin:
         """Apply the complete runtime settings representation atomically."""
         if self._shutting_down:
             return "shutting_down"
+        if self.multi_engine and (automatic_switch or quick_switch):
+            return "setting_not_supported"
         timeout_changed = self.idle_timeout != idle_timeout_seconds
         self.automatic_switch = automatic_switch
         self.quick_switch = quick_switch
@@ -537,39 +602,82 @@ class _SwapperLifecycleMixin:
         if not timeout_changed:
             return "success"
 
-        self._slot.idle_generation += 1
-        idle_cleanup_committed = self._slot.stop_only_operation == "idle"
-        self._cancel_idle_timer(force=not idle_cleanup_committed)
-        if not idle_cleanup_committed:
-            self._schedule_idle_timer()
+        for slot in self._slots:
+            slot.idle_generation += 1
+            idle_cleanup_committed = slot.stop_only_operation == "idle"
+            self._cancel_idle_timer(
+                force=not idle_cleanup_committed, slot=slot
+            )
+            if not idle_cleanup_committed:
+                self._schedule_idle_timer(slot)
         return "success"
 
     async def control_unload_model(self) -> str:
-        """Stop the tracked model, or succeed unchanged when none exists."""
+        """Stop the tracked model, or succeed unchanged when none exists.
+
+        In multi-engine mode this stops the only engine; with several
+        engines it returns ``several_engines_running``. Crashed engines
+        are not counted (``_live_slots``).
+        """
         if self._shutting_down:
             return "shutting_down"
+        if self.multi_engine:
+            slots = self._live_slots()
+            if not slots:
+                return "success"
+            if len(slots) > 1:
+                return "several_engines_running"
+            return await self._unload_engine(slots[0])
         if self._slot.stop_only_operation is not None or self._swapping:
             return "control_busy"
+        return await self._unload_slot(self._slot)
 
+    async def _unload_engine(self, slot: EngineSlot) -> str:
+        """Stop one multi-engine slot unless it is loading or stopping."""
+        if slot.stop_only_operation is not None or slot.load_task is not None:
+            return "control_busy"
+        return await self._unload_slot(slot)
+
+    async def _unload_slot(self, slot: EngineSlot) -> str:
+        """Stop the slot's tracked process as one stop-only operation."""
         # Publish stop-only ownership before the first await so later model
         # admissions cannot overtake this operation.
-        self._slot.stop_only_operation = "manual"
-        self._slot.idle_generation += 1
-        self._cancel_idle_timer(force=True)
+        slot.stop_only_operation = "manual"
+        slot.idle_generation += 1
+        self._cancel_idle_timer(force=True, slot=slot)
         try:
-            async with self._lock:
-                handle = self._slot.process
+            async with self._slot_lock(slot):
+                handle = slot.process
                 if handle is None:
                     return "success"
                 try:
-                    await self._stop_tracked(handle, record_stop=True)
+                    await self._stop_tracked(
+                        handle, record_stop=True, slot=slot
+                    )
                 except ProcessStopError:
                     return "process_cleanup_failed"
                 return "success"
         finally:
             # _stop_tracked commits success or marks retained cleanup failure
             # before control ownership is released.
-            self._slot.stop_only_operation = None
+            slot.stop_only_operation = None
+            self._forget_engine_if_empty(slot)
+
+    def _forget_engine_if_empty(self, slot: EngineSlot) -> None:
+        """Multi-engine mode: drop a slot that tracks nothing any more.
+
+        A slot whose stop failed keeps its process (lifecycle
+        ``cleanup_failed``) and stays until a later stop succeeds.
+        """
+        if not self.multi_engine or slot not in self._slots:
+            return
+        if (
+            slot.process is None
+            and slot.load_task is None
+            and slot.stop_only_operation is None
+        ):
+            self._cancel_idle_timer(force=True, slot=slot)
+            self._slots.remove(slot)
 
     async def shutdown(self) -> None:
         """Stop lifecycle work, close the client, and clean temp files."""
@@ -577,9 +685,10 @@ class _SwapperLifecycleMixin:
             self._shutting_down = True
             self._intent_generation += 1
             self._desired_model = None
-            readiness = self._slot.readiness_task
-            if readiness is not None and not readiness.done():
-                readiness.cancel()
+            for slot in self._slots:
+                readiness = slot.readiness_task
+                if readiness is not None and not readiness.done():
+                    readiness.cancel()
             # Publish shutdown synchronously, but keep live waiters pending
             # until the active owner's cleanup result establishes whether
             # shutting_down or process_cleanup_failed takes precedence.
@@ -589,6 +698,15 @@ class _SwapperLifecycleMixin:
                     _LoadOutcome("shutting_down"),
                     resolve_legacy=True,
                 )
+
+        if self.multi_engine:
+            try:
+                stop_error = await self._stop_all_engines()
+            finally:
+                await self._close_shared_resources()
+            if stop_error is not None:
+                raise stop_error
+            return
 
         idle_task = self._cancel_idle_timer(force=True)
         if idle_task:
@@ -618,16 +736,57 @@ class _SwapperLifecycleMixin:
                 self._desired_model = None
                 self._swapping = False
         finally:
-            await self._engine_poller.close()
-            if self._client:
-                await self._client.close()
-                self._client = None
-            if self._temp_dir:
-                cleanup_temp_dir(self._temp_dir)
-                self._temp_dir = None
+            await self._close_shared_resources()
 
         if stop_error is not None:
             raise stop_error
+
+    async def _stop_all_engines(self) -> ProcessStopError | None:
+        """Multi-engine shutdown: let loads end, then stop every engine at
+        once. Returns the first stop failure, if any."""
+        loads = [
+            slot.load_task for slot in self._slots
+            if slot.load_task is not None
+        ]
+        # Each load sees the shutdown and cleans up its own start.
+        await asyncio.gather(*loads, return_exceptions=True)
+        idle_tasks = [
+            task for slot in list(self._slots)
+            if (task := self._cancel_idle_timer(force=True, slot=slot))
+        ]
+        for task in idle_tasks:
+            with suppress(asyncio.CancelledError):
+                await task
+
+        async def stop(slot: EngineSlot) -> None:
+            async with slot.lock:
+                if slot.process is not None:
+                    await self._stop_tracked(
+                        slot.process, record_stop=False, slot=slot
+                    )
+
+        results = await asyncio.gather(
+            *(stop(slot) for slot in list(self._slots)),
+            return_exceptions=True,
+        )
+        for slot in list(self._slots):
+            self._forget_engine_if_empty(slot)
+        stop_error: ProcessStopError | None = None
+        for result in results:
+            if isinstance(result, ProcessStopError):
+                stop_error = stop_error or result
+            elif isinstance(result, BaseException):
+                raise result
+        return stop_error
+
+    async def _close_shared_resources(self) -> None:
+        await self._engine_poller.close()
+        if self._client:
+            await self._client.close()
+            self._client = None
+        if self._temp_dir:
+            cleanup_temp_dir(self._temp_dir)
+            self._temp_dir = None
 
     def _rewrite_commands(
         self,
@@ -678,7 +837,10 @@ class _SwapperLifecycleMixin:
         """
         if self._shutting_down:
             return "shutting_down", None
-        if self._swapping or self._slot.stop_only_operation is not None:
+        if self._swapping or any(
+            slot.stop_only_operation is not None or slot.load_task is not None
+            for slot in self._slots
+        ):
             return "control_busy", None
         path = self.config_path
         if path is None:
@@ -714,8 +876,9 @@ class _SwapperLifecycleMixin:
             mc.port for model_id, mc in new_config.models.items()
             if model_id not in fresh
         }
-        if self._slot.process is not None:
-            reserved.add(self._slot.process.port)
+        for slot in self._slots:
+            if slot.process is not None:
+                reserved.add(slot.process.port)
         for model_id in fresh:
             mc = new_config.models[model_id]
             mc.port = find_free_port(reserved)
@@ -741,11 +904,16 @@ class _SwapperLifecycleMixin:
             if old_group is not None and old_group.active in group.variants:
                 group.active = old_group.active
 
-        slot = self._slot
-        running = slot.model_name if slot.process is not None else None
-        running_changed = running is not None and (
-            running in changed or running in removed
-        )
+        running_models = [
+            slot.model_name for slot in self._slots
+            if slot.process is not None and slot.model_name is not None
+        ]
+        changed_running = [
+            model for model in running_models
+            if model in changed or model in removed
+        ]
+        running_changed = bool(changed_running)
+        running = ", ".join(changed_running)
         # One synchronous assignment: no await between check and swap.
         self.config = new_config
         self._config_generation = generation

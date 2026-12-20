@@ -27,6 +27,23 @@ class _Waiter:
 
 _OWNER = object()
 
+# Load exceptions that map directly to one outcome kind (shutdown is
+# handled by each caller).
+_LOAD_ERRORS = (
+    _SwapSuperseded, _ModelStartFailed, _CleanupFailed, TimeoutError,
+)
+
+
+def _load_error_outcome(exc: BaseException) -> _LoadOutcome:
+    """Outcome for one of the ``_LOAD_ERRORS`` ending a model load."""
+    if isinstance(exc, _SwapSuperseded):
+        return _LoadOutcome("swap_superseded")
+    if isinstance(exc, _ModelStartFailed):
+        return _LoadOutcome("model_start_failed")
+    if isinstance(exc, _CleanupFailed):
+        return _LoadOutcome("process_cleanup_failed")
+    return _LoadOutcome("swap_timeout")
+
 
 class _SwapperAdmissionMixin:
     """Request admission and owner hand-off mixed into the public Swapper."""
@@ -244,8 +261,8 @@ class _SwapperAdmissionMixin:
         return outcome
 
     def _finish_cancelled_owner(self, generation: int) -> None:
-        outcome = self._cancelled_owner_outcome
-        self._cancelled_owner_outcome = None
+        outcome = self._slot.cancelled_owner_outcome
+        self._slot.cancelled_owner_outcome = None
         if outcome is None:
             if self._slot.process is not None and not self._slot.healthy:
                 outcome = _LoadOutcome("process_cleanup_failed")
@@ -328,8 +345,6 @@ class _SwapperAdmissionMixin:
             async with self._lock:
                 try:
                     handle = await self._ensure_model(model_name, generation)
-                except _SwapSuperseded:
-                    outcome = _LoadOutcome("swap_superseded")
                 except _ShuttingDown:
                     # Shutdown can race lifecycle work outside the request
                     # owner (notably idle unload).  If that work retained a
@@ -348,12 +363,8 @@ class _SwapperAdmissionMixin:
                             outcome = _LoadOutcome("shutting_down")
                     else:
                         outcome = _LoadOutcome("shutting_down")
-                except _ModelStartFailed:
-                    outcome = _LoadOutcome("model_start_failed")
-                except _CleanupFailed:
-                    outcome = _LoadOutcome("process_cleanup_failed")
-                except TimeoutError:
-                    outcome = _LoadOutcome("swap_timeout")
+                except _LOAD_ERRORS as exc:
+                    outcome = _load_error_outcome(exc)
                 else:
                     outcome = _LoadOutcome("success", handle)
                 outcome = self._finish_owner(generation, outcome)

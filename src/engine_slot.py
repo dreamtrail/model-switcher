@@ -3,21 +3,30 @@
 The Swapper keeps its engines in a registry of EngineSlot objects. Single
 mode uses exactly one slot, reused for whichever model is loaded; the
 switching layer (desired model, intent generation, queue, the lock) stays
-on the Swapper.
+on the Swapper. Multi-engine mode (``--multi-engine``) holds one slot per
+public model name that is running, loading or stopping; each slot then
+uses its own ``lock`` and shared ``load_task``.
 """
 
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 from src.process_manager import ProcessHandle
+
+if TYPE_CHECKING:
+    from src.swapper_lifecycle import _LoadOutcome
 
 
 @dataclass(eq=False)
 class EngineSlot:
     """Mutable state of one engine; the Swapper owns all transitions."""
 
+    # Public model name this slot serves (multi-engine mode; None in
+    # single mode, where the slot is reused for every model).
+    name: str | None = None
     # Tracked process and the model it runs (kept after a failed cleanup).
     process: ProcessHandle | None = None
     model_name: str | None = None
@@ -28,6 +37,13 @@ class EngineSlot:
     readiness_task: asyncio.Task | None = None
     readiness_model: str | None = None
     cleanup_task: asyncio.Task | None = None
+    # Result published by a cancelled start/readiness wait of this slot.
+    cancelled_owner_outcome: _LoadOutcome | None = None
+    # Multi-engine mode: the shared load every request for ``target``
+    # joins, and the lock serializing this slot's starts and stops.
+    load_task: asyncio.Task | None = None
+    target: str | None = None
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     # "idle" or "manual" while a stop without a following start runs.
     stop_only_operation: str | None = None
     # The tracked process could not be stopped.
@@ -38,6 +54,3 @@ class EngineSlot:
     idle_generation: int = 0
     # Model requests being proxied ("Active now").
     active_requests: int = 0
-    # Requests in flight from validation to finish, including queue and
-    # model-load wait (utilized time).
-    busy_requests: int = 0

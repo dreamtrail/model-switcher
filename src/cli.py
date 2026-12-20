@@ -138,6 +138,18 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--multi-engine",
+        action="store_true",
+        default=False,
+        help=(
+            "Run several models at once, one engine per model; each "
+            "request goes to its model's engine. Start and stop engines on "
+            "/control or with the control API; a request starts its model "
+            "only while no engine runs. Cannot be combined with "
+            "--automatic-switch or --quick-switch (default: off)"
+        ),
+    )
+    parser.add_argument(
         "--sse-keepalive",
         type=parse_non_negative_seconds,
         default=15.0,
@@ -164,7 +176,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=False,
         help="Include timestamps in log output",
     )
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if args.multi_engine and (args.automatic_switch or args.quick_switch):
+        parser.error(
+            "--multi-engine cannot be combined with --automatic-switch "
+            "or --quick-switch"
+        )
+    return args
 
 
 async def _run_server(
@@ -187,6 +205,8 @@ async def _run_server(
         "Available models: %s",
         ", ".join(swapper.config.public_names()),
     )
+    if getattr(swapper, "multi_engine", False):
+        logger.info("Multi-engine mode: several models can run at once")
 
     await shutdown_event.wait()
 
@@ -273,7 +293,8 @@ async def _main(argv: list[str] | None = None) -> None:
     )
     client = aiohttp.ClientSession(timeout=client_timeout, connector=connector)
 
-    # Create swapper
+    # Create swapper (multi-engine mode only when asked for).
+    mode = {"multi_engine": True} if args.multi_engine else {}
     swapper = Swapper(
         config,
         timeout=args.timeout,
@@ -282,6 +303,7 @@ async def _main(argv: list[str] | None = None) -> None:
         automatic_switch=args.automatic_switch,
         sse_keepalive=args.sse_keepalive,
         client=client,
+        **mode,
     )
     # Kept for control API config reload (absolute, so a later chdir
     # cannot change which file is read).

@@ -29,7 +29,11 @@ MAX_CONTROL_BODY = 4096
 
 
 class ControlController(Protocol):
-    """Operations exposed to the HTTP control adapter."""
+    """Operations exposed to the HTTP control adapter.
+
+    ``multi_engine`` (optional, default False) enables the per-engine
+    routes, served by ``control_start_engine`` and ``control_stop_engine``.
+    """
 
     def control_state(self) -> dict:
         """Return one coherent process-local state snapshot."""
@@ -61,6 +65,14 @@ class ControlController(Protocol):
         for ``config_invalid``.
         """
 
+    async def control_start_engine(
+        self, model_name: str, variant: str | None = None
+    ) -> str:
+        """Multi-engine mode: start one engine, leaving others running."""
+
+    async def control_stop_engine(self, model_name: str) -> str:
+        """Multi-engine mode: stop one engine."""
+
 
 _METHODS = {
     "/control": ("GET",),
@@ -69,6 +81,10 @@ _METHODS = {
     "/api/v1/control/model": ("PUT", "DELETE"),
     "/api/v1/control/reload": ("POST",),
 }
+
+# Multi-engine mode only: /api/v1/control/engines/{model}.
+ENGINES_PREFIX = "/api/v1/control/engines/"
+_ENGINE_METHODS = ("PUT", "DELETE")
 
 _OUTCOME_ERRORS = {
     "switch_in_progress": (
@@ -111,6 +127,18 @@ _OUTCOME_ERRORS = {
         409,
         "Automatic model switching is disabled",
         "automatic_switch_disabled",
+    ),
+    "several_engines_running": (
+        409,
+        "Several engines are running; stop one with "
+        "DELETE /api/v1/control/engines/{model}",
+        "several_engines_running",
+    ),
+    "setting_not_supported": (
+        400,
+        "automatic_switch and quick_switch are not available in "
+        "multi-engine mode",
+        "setting_not_supported",
     ),
 }
 
@@ -168,20 +196,32 @@ def _unique_json_object(pairs: list[tuple[str, object]]) -> dict:
     return result
 
 
+def _unsupported_media_type() -> web.Response:
+    return _error(
+        415,
+        "Content-Type must be application/json",
+        "unsupported_media_type",
+    )
+
+
+def _too_large() -> web.Response:
+    return _error(
+        413,
+        "Control request body is too large",
+        "control_request_too_large",
+    )
+
+
 async def _read_json(request: web.Request) -> tuple[object | None, web.Response | None]:
     if request.content_type != "application/json":
-        return None, _error(
-            415,
-            "Content-Type must be application/json",
-            "unsupported_media_type",
-        )
+        return None, _unsupported_media_type()
     body = await _read_limited(request, MAX_CONTROL_BODY)
     if body is None:
-        return None, _error(
-            413,
-            "Control request body is too large",
-            "control_request_too_large",
-        )
+        return None, _too_large()
+    return _parse_json(body)
+
+
+def _parse_json(body: bytes) -> tuple[object | None, web.Response | None]:
     try:
         return json.loads(
             body,
@@ -284,6 +324,16 @@ async def _put_model(
     else:
         variant = None
         outcome = await controller.control_load_model(model_name)
+    return _load_response(controller, outcome, model_name, variant)
+
+
+def _load_response(
+    controller: ControlController,
+    outcome: str,
+    model_name: str,
+    variant: str | None,
+) -> web.Response:
+    """Response for a model or engine load outcome."""
     if outcome == "unknown_model":
         return _error(404, f"Unknown model: {model_name}", "unknown_model")
     if outcome == "unknown_variant":
@@ -301,6 +351,83 @@ async def _put_model(
     if outcome != "success":
         return _outcome_error(outcome)
     return _state_response(controller)
+
+
+async def _put_engine(
+    request: web.Request, controller: ControlController, model_name: str
+) -> web.Response:
+    """Start one engine; the optional JSON body is ``{"variant": v}``."""
+    forbidden = _mutation_forbidden(request)
+    if forbidden is not None:
+        return forbidden
+    body = await _read_limited(request, MAX_CONTROL_BODY)
+    if body is None:
+        return _too_large()
+    variant = None
+    if body:
+        if request.content_type != "application/json":
+            return _unsupported_media_type()
+        data, error = _parse_json(body)
+        if error is not None:
+            return error
+        if (
+            not isinstance(data, dict)
+            or set(data) not in (set(), {"variant"})
+            or (
+                "variant" in data
+                and (
+                    not isinstance(data["variant"], str)
+                    or not data["variant"]
+                )
+            )
+        ):
+            return _error(
+                400, "Invalid control request", "invalid_control_request"
+            )
+        variant = data.get("variant")
+    outcome = await controller.control_start_engine(model_name, variant)
+    return _load_response(controller, outcome, model_name, variant)
+
+
+async def _delete_engine(
+    request: web.Request, controller: ControlController, model_name: str
+) -> web.Response:
+    forbidden = _mutation_forbidden(request)
+    if forbidden is not None:
+        return forbidden
+    body = await _read_limited(request, 0)
+    if body is None or body:
+        return _error(
+            400, "Invalid control request", "invalid_control_request"
+        )
+    outcome = await controller.control_stop_engine(model_name)
+    if outcome == "unknown_model":
+        return _error(404, f"Unknown model: {model_name}", "unknown_model")
+    if outcome != "success":
+        return _outcome_error(outcome)
+    return _state_response(controller)
+
+
+async def _dispatch_engine(
+    request: web.Request, controller: ControlController
+) -> web.Response:
+    """Route /api/v1/control/engines/{model} (multi-engine mode only)."""
+    model_name = request.path[len(ENGINES_PREFIX):]
+    if (
+        not getattr(controller, "multi_engine", False)
+        or not model_name
+        or "/" in model_name
+    ):
+        return _error(
+            404, "Control route not found", "control_route_not_found"
+        )
+    if request.method not in _ENGINE_METHODS:
+        response = _error(405, "Method not allowed", "method_not_allowed")
+        response.headers["Allow"] = ", ".join(_ENGINE_METHODS)
+        return response
+    if request.method == "PUT":
+        return await _put_engine(request, controller, model_name)
+    return await _delete_engine(request, controller, model_name)
 
 
 async def _delete_model(
@@ -351,6 +478,8 @@ async def dispatch_control(
     path = request.path
     recognized = _METHODS.get(path)
     if recognized is None:
+        if path.startswith(ENGINES_PREFIX):
+            return await _dispatch_engine(request, controller)
         if path == "/api/v1/control" or path.startswith(
             "/api/v1/control/"
         ):

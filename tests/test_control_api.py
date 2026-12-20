@@ -79,6 +79,7 @@ class TestStateAndReservedRoutes:
                 "quick_switch": False,
                 "idle_timeout_seconds": 37.5,
             },
+            "engines": [],
         }
         serialized = json.dumps(data).lower()
         for forbidden in SENSITIVE_STATE_FIELDS:
@@ -191,6 +192,7 @@ class TestSettingsValidation:
                 "lifecycle": "idle",
                 "inflight_requests": 0,
                 "settings": settings,
+                "engines": [],
             }
             origin = {"Origin": "https://cross-origin.invalid"}
             mutation_headers = {**CONTROL_HEADERS, **origin}
@@ -233,6 +235,12 @@ class TestSettingsValidation:
                         **base,
                         "active_model": "a",
                         "lifecycle": "ready",
+                        "engines": [{
+                            "model": "a",
+                            "variant": None,
+                            "lifecycle": "ready",
+                            "inflight_requests": 0,
+                        }],
                     },
                 )
                 await assert_exact_state_response(delete_response, base)
