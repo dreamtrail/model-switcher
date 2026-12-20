@@ -237,14 +237,22 @@ class EngineCounterPoller:
             logger.debug("Engine counter poll failed", exc_info=True)
             return False
 
-    async def close(self) -> None:
-        """Cancel any running poll loop."""
+    def cancel(self) -> asyncio.Task | None:
+        """Stop polling for good without waiting; returns the cancelled
+        task, if one was running."""
         self._closed = True
         task = self._task
         self._task = None
         self._task_key = None
         if task is not None and not task.done():
             task.cancel()
+            return task
+        return None
+
+    async def close(self) -> None:
+        """Cancel any running poll loop."""
+        task = self.cancel()
+        if task is not None:
             try:
                 await task
             except asyncio.CancelledError:

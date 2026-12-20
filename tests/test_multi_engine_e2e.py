@@ -120,3 +120,87 @@ async def test_two_engines_run_side_by_side(tmp_path, monkeypatch):
     ])
     for name in ("alpha", "beta"):
         assert tail.index(f"hook {name}") < tail.index(f"stop {name}")
+
+
+async def test_reload_keeps_running_engines_on_old_settings(
+    tmp_path, monkeypatch
+):
+    """P-20261220-05: reload with two real engines, one changed and one
+    removed; both keep serving until stopped, the next start is new."""
+    monkeypatch.delenv("PYTHONUNBUFFERED", raising=False)
+    config_path, events = _write_config(tmp_path)
+    swapper = Swapper(
+        load_config(config_path), timeout=30, idle_timeout=0,
+        multi_engine=True,
+    )
+    swapper.config_path = config_path
+    old_ports = {
+        model_id: mc.port for model_id, mc in swapper.config.models.items()
+    }
+    app = web.Application()
+    app.router.add_route("*", "/{path:.*}", swapper.handle_request)
+    server = TestServer(app)
+    await server.start_server()
+
+    async def chat(client, model):
+        response = await client.post(
+            "/v1/chat/completions",
+            json={"model": model, "messages": []},
+        )
+        return response.status, await response.json()
+
+    try:
+        async with TestClient(server) as client:
+            for name in ("alpha", "beta"):
+                response = await client.put(
+                    f"/api/v1/control/engines/{name}", headers=HEADERS
+                )
+                assert response.status == 200, await response.json()
+            data = yaml.safe_load(config_path.read_text())
+            data["alpha"]["cmd"] = data["alpha"]["cmd"].replace(
+                "--name alpha", "--name alpha-new"
+            )
+            del data["beta"]
+            config_path.write_text(yaml.safe_dump(data, sort_keys=False))
+
+            response = await client.post(
+                "/api/v1/control/reload", headers=HEADERS
+            )
+            body = await response.json()
+            assert response.status == 200, body
+            assert body["reload"]["running_changed_models"] == [
+                "alpha", "beta",
+            ]
+            assert [e["model"] for e in body["engines"]] == ["alpha", "beta"]
+            new_port = swapper.config.models["alpha"].port
+            assert new_port not in old_ports.values()
+
+            assert await chat(client, "alpha") == (200, {
+                "served_by": "alpha", "model": "alpha",
+                "port": old_ports["alpha"],
+            })
+            assert (await chat(client, "beta"))[0] == 404
+
+            for name in ("beta", "alpha"):
+                response = await client.delete(
+                    f"/api/v1/control/engines/{name}", headers=HEADERS
+                )
+                assert response.status == 200, await response.json()
+            response = await client.put(
+                "/api/v1/control/engines/alpha", headers=HEADERS
+            )
+            assert response.status == 200, await response.json()
+            assert await chat(client, "alpha") == (200, {
+                "served_by": "alpha-new", "model": "alpha",
+                "port": new_port,
+            })
+    finally:
+        await server.close()
+        await swapper.shutdown()
+
+    lines = events.read_text().splitlines()
+    assert lines == [
+        "launch alpha", "launch beta", "hook beta", "stop beta",
+        "hook alpha", "stop alpha", "launch alpha-new", "hook alpha",
+        "stop alpha-new",
+    ]

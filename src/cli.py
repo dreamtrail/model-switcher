@@ -227,15 +227,25 @@ def reload_on_sighup(swapper: Swapper) -> None:
         logger.exception("SIGHUP: config reload crashed; old config kept")
         return
     if kind == "success":
+        running_models = detail.get("running_changed_models")
+        if not detail["running_changed"]:
+            running = ""
+        elif running_models:
+            # Multi-engine mode names the engines that keep old settings.
+            running = (
+                "; old settings kept until stopped for running "
+                f"{', '.join(running_models)}"
+            )
+        else:
+            running = (
+                "; the running model keeps its old settings until it stops"
+            )
         logger.info(
             "SIGHUP: config reloaded (added %d, removed %d, changed %d%s)",
             len(detail["added"]),
             len(detail["removed"]),
             len(detail["changed"]),
-            (
-                "; the running model keeps its old settings until it stops"
-                if detail["running_changed"] else ""
-            ),
+            running,
         )
     elif kind == "config_invalid":
         logger.warning("SIGHUP: config not reloaded: %s", detail)

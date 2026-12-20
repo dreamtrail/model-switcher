@@ -17,6 +17,7 @@ import logging
 from collections.abc import Callable
 
 from src.config import VARIANT_SEPARATOR
+from src.engine_metrics import EngineCounterPoller
 from src.engine_slot import EngineSlot
 from src.process_manager import is_running
 from src.swapper_admission import _LOAD_ERRORS, _load_error_outcome
@@ -54,22 +55,27 @@ class _SwapperEnginesMixin:
         )
 
     def _slot_in_use(self, slot: EngineSlot) -> bool:
-        """The slot is running, loading or stopping an engine."""
+        """The slot is running, loading or stopping an engine, or holds a
+        process whose stop failed."""
         return (
             slot.load_task is not None
             or slot.stop_only_operation is not None
+            or slot.cleanup_failed
             or self._slot_running(slot)
         )
 
     def _live_slots(self) -> list[EngineSlot]:
-        """Slots that count as engines: running, loading, stopping, or
-        holding a process whose stop failed. A slot whose process died
-        (crashed) is left out; it stays registered so a later request,
-        stop or shutdown still cleans it up."""
-        return [
-            slot for slot in self._slots
-            if self._slot_in_use(slot) or slot.cleanup_failed
-        ]
+        """Slots that count as engines (``_slot_in_use``). A slot whose
+        process died (crashed) is left out; it stays registered so a later
+        request, stop or shutdown still cleans it up."""
+        return [slot for slot in self._slots if self._slot_in_use(slot)]
+
+    def _slot_poller(self, slot: EngineSlot) -> EngineCounterPoller:
+        """The slot's own generated-token poller (multi-engine mode), so
+        decodes on one engine never cancel another engine's poll."""
+        if slot.metrics_poller is None:
+            slot.metrics_poller = EngineCounterPoller(self.stats)
+        return slot.metrics_poller
 
     def _slot_lifecycle(self, slot: EngineSlot) -> str:
         if self._shutting_down:

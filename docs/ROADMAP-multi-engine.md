@@ -35,11 +35,11 @@ Agreed rules (owner, 2026-12-20; scoping in `artifacts/P-20261220-02/plan.md`):
 - **Dependencies / risks:** prerequisite for every later milestone, bounded to a refactor. Cancellation and cleanup paths are the riskiest part.
 
 ### 2. Two engines serve requests at once
-- **Status:** in-progress
+- **Status:** complete
 - **Acceptance:**
   - [x] Real-process E2E: with `--multi-engine`, start two models through the new endpoints, requests to each reach the right engine, stop one, the other keeps serving.
-  - [ ] Routing, variant, auto-start-when-idle, per-engine idle timeout, parallel shutdown and reload (`running_changed` per engine) follow the agreed rules, covered by tests.
-  - [ ] Engine-metrics polling works per engine.
+  - [x] Routing, variant, auto-start-when-idle, per-engine idle timeout, parallel shutdown and reload (`running_changed` per engine) follow the agreed rules, covered by tests.
+  - [x] Engine-metrics polling works per engine.
 - **Candidate work:** registry without the cap; new control endpoints; `engines` list in state.
 
 ### 3. Control panel per engine
@@ -57,3 +57,4 @@ Agreed rules (owner, 2026-12-20; scoping in `artifacts/P-20261220-02/plan.md`):
 - 2026-12-20: roadmap created from scoping `artifacts/P-20261220-02/plan.md`. Milestone 1 started as P-20261220-03.
 - 2026-12-20: milestone 1 complete (P-20261220-03): `src/engine_slot.py` holds per-model state, registry capped at 1; full suite 1671 → 1671 passed, no test edits, independent review PASS (`artifacts/P-20261220-03/plan.md`). Carry into M2: `_cancelled_owner_outcome` must become per load/slot; `busy_requests` also counts queued requests (keep global or split); idle task is tied to its slot. Next: milestone 2.
 - 2026-12-20: milestone 2 in progress. P-20261220-04 done: `--multi-engine` core in `src/swapper_engines.py`, per-engine start/stop endpoints, routing, variants, per-engine idle, parallel shutdown; real-process E2E `tests/test_multi_engine_e2e.py`; full suite 1700 passed; review PASS after one repair (crashed engine was still counted) (`artifacts/P-20261220-04/plan.md`). For M4 docs: in multi mode a client disconnect does not cancel a load, and joins have no queue limit. Next: P-20261220-05 (reload, engine metrics, control_busy, two leftover minors).
+- 2026-12-20: milestone 2 complete. P-20261220-05 done: per-engine reload (`running_changed_models` in multi mode), one engine-metrics poller per engine, per-engine control_busy tests, crashed/failed-stop slot leftovers; full suite 1711 passed; review PASS (`artifacts/P-20261220-05/plan.md`). For M3: the panel reload note uses singular generic text when several engines run (src/control.py:818-825). Next: milestone 3 (control panel per engine).

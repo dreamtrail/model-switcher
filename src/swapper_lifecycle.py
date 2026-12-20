@@ -93,6 +93,10 @@ class _SwapperLifecycleMixin:
             slot.model_name = None
             slot.healthy = False
             slot.cleanup_failed = False
+            # Multi-engine mode: this engine's poll ends with its process.
+            if slot.metrics_poller is not None:
+                slot.metrics_poller.cancel()
+                slot.metrics_poller = None
 
     async def _stop_tracked(
         self,
@@ -617,20 +621,30 @@ class _SwapperLifecycleMixin:
 
         In multi-engine mode this stops the only engine; with several
         engines it returns ``several_engines_running``. Crashed engines
-        are not counted (``_live_slots``).
+        are not counted (``_live_slots``); with no other engine they are
+        stopped now, so their shutdown hooks run.
         """
         if self._shutting_down:
             return "shutting_down"
         if self.multi_engine:
             slots = self._live_slots()
             if not slots:
-                return "success"
+                return await self._unload_dead_engines()
             if len(slots) > 1:
                 return "several_engines_running"
             return await self._unload_engine(slots[0])
         if self._slot.stop_only_operation is not None or self._swapping:
             return "control_busy"
         return await self._unload_slot(self._slot)
+
+    async def _unload_dead_engines(self) -> str:
+        """Stop every crashed slot at once; the first failure wins."""
+        results = await asyncio.gather(
+            *(self._unload_engine(slot) for slot in list(self._slots))
+        )
+        return next(
+            (kind for kind in results if kind != "success"), "success"
+        )
 
     async def _unload_engine(self, slot: EngineSlot) -> str:
         """Stop one multi-engine slot unless it is loading or stopping."""
@@ -824,7 +838,9 @@ class _SwapperLifecycleMixin:
         """Re-read the config file and swap in the result in one step.
 
         Returns ``(kind, detail)``. On ``"success"`` detail is the summary
-        ``{added, removed, changed, running_changed}``; on
+        ``{added, removed, changed, running_changed}`` (multi-engine mode
+        adds ``running_changed_models``, the sorted ids behind
+        ``running_changed``); on
         ``"config_invalid"`` it is a short error message and the old config
         stays in use. ``"shutting_down"`` and ``"control_busy"`` carry None.
 
@@ -832,7 +848,7 @@ class _SwapperLifecycleMixin:
         temp script). An entry counts as changed when its config text
         changed or, in script mode, the script file's contents changed.
         New and changed entries get fresh ports and fresh
-        temp script names. The running process is never touched: it keeps
+        temp script names. Running processes are never touched: each keeps
         the settings it was started with until its next start.
         """
         if self._shutting_down:
@@ -913,7 +929,7 @@ class _SwapperLifecycleMixin:
             if model in changed or model in removed
         ]
         running_changed = bool(changed_running)
-        running = ", ".join(changed_running)
+        running = ", ".join(sorted(changed_running))
         # One synchronous assignment: no await between check and swap.
         self.config = new_config
         self._config_generation = generation
@@ -923,20 +939,28 @@ class _SwapperLifecycleMixin:
             ", ".join(removed) or "none",
             ", ".join(changed) or "none",
             (
-                f"; running model {running} keeps its old settings "
-                "until it stops"
+                (
+                    f"; running models {running} keep their old settings "
+                    "until they stop"
+                    if len(changed_running) > 1
+                    else f"; running model {running} keeps its old "
+                    "settings until it stops"
+                )
                 if running_changed else ""
             ),
         )
         # Writes only if an active variant changed (a removed variant falls
         # back to its default) or variant models were added or removed.
         self._save_variant_state()
-        return "success", {
+        summary = {
             "added": added,
             "removed": removed,
             "changed": changed,
             "running_changed": running_changed,
         }
+        if self.multi_engine:
+            summary["running_changed_models"] = sorted(changed_running)
+        return "success", summary
 
 
 _MAX_ERROR_LENGTH = 300

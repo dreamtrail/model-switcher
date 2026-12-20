@@ -578,7 +578,12 @@ class Swapper(
             if handle is None:
                 return
             try:
-                self._engine_poller.notify_decode(
+                poller = (
+                    self._slot_poller(slot)
+                    if self.multi_engine and slot is not None
+                    else self._engine_poller
+                )
+                poller.notify_decode(
                     model_name, handle, f"http://127.0.0.1:{handle.port}",
                 )
             except Exception:

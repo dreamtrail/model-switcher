@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 from src.process_manager import ProcessHandle
 
 if TYPE_CHECKING:
+    from src.engine_metrics import EngineCounterPoller
     from src.swapper_lifecycle import _LoadOutcome
 
 
@@ -54,3 +55,6 @@ class EngineSlot:
     idle_generation: int = 0
     # Model requests being proxied ("Active now").
     active_requests: int = 0
+    # Multi-engine mode: this engine's generated-token poller, made on
+    # its first decode and cancelled when its process stops.
+    metrics_poller: EngineCounterPoller | None = None
