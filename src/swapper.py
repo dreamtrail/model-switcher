@@ -397,16 +397,19 @@ class Swapper(
 
         ``engines`` lists every engine (0 or 1 in single mode). In
         multi-engine mode the scalar keys describe the engine when exactly
-        one exists (src/swapper_engines.py).
+        one exists (src/swapper_engines.py), and ``multi_engine: true``
+        is added (the key is absent in single mode).
         """
         if self.multi_engine:
             active_model, pending_model, lifecycle, inflight = (
                 self._engine_scalars()
             )
-            return self._state_document(
+            document = self._state_document(
                 active_model, pending_model, lifecycle, inflight,
                 self._engine_entries(lifecycle),
             )
+            document["multi_engine"] = True
+            return document
         active_model = self.active_model
         if self._shutting_down:
             lifecycle = "shutting_down"

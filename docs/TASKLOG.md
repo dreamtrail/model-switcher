@@ -105,3 +105,4 @@
 - [P-20261220-03] R-20261220-multi-engine M1: per-model state moved into EngineSlot; single mode unchanged (record: artifacts/P-20261220-03/plan.md) — DONE 2026-12-20 12:14 +0900
 - [P-20261220-04] R-20261220-multi-engine M2a: `--multi-engine` core, per-engine endpoints, routing, variants, shutdown of all (record: artifacts/P-20261220-04/plan.md) — DONE 2026-12-20 13:04 +0900
 - [P-20261220-05] R-20261220-multi-engine M2b: per-engine reload, engine-metrics pollers, control_busy, crashed/failed-stop leftovers (record: artifacts/P-20261220-05/plan.md) — DONE 2026-12-20 13:16 +0900
+- [P-20261220-06] R-20261220-multi-engine M3: `/control` panel per engine in multi mode (record: artifacts/P-20261220-06/plan.md) — DONE 2026-12-20 13:32 +0900

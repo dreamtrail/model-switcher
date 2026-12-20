@@ -2,6 +2,7 @@
 
 ## NEXT
 
+- [P-20261220-07] R-20261220-multi-engine M4: stats page and `/stats/json` for several engines, `[model]` log prefix in multi mode, docs (CONTROL, ARCHITECTURE, CLI, decision entry, README); panel leftovers from `artifacts/P-20261220-06/plan.md` § Review
 - [P-20260612-03] Add integration test for full lifecycle (start → request → swap → shutdown)
 - [P-20260612-04] Add `--help` man-page style output and CLI examples to docs/CLI.md
 - [P-20261006-02] Docs sweep: `exec` wording (CONFIGURATION.md:236,335: signal goes to the group; gain is the tracked pid); STATISTICS.md:9 "Cache hit %" → "Cache"; CLI.md bare-`\r` keepalive note and aiohttp retry version; CONFIGURATION.md:303 vague "or another setup" (notes: artifacts/P-20261006-02/notes.md)

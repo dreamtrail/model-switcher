@@ -574,6 +574,40 @@ CONTROL_HTML = (
     border: 1px dashed var(--ring);
   }
   .variant-group .group-name { color: var(--ink-2); font-size: 0.8rem; }
+  /* Multi-engine mode: one table row per model (same table look as /stats). */
+  .engines { margin-bottom: 0.9rem; overflow-x: auto; }
+  .engines table {
+    width: 100%; border-collapse: separate; border-spacing: 0;
+    font-variant-numeric: tabular-nums; font-size: 0.875rem;
+  }
+  .engines th, .engines td { padding: 0.5rem 0.75rem; text-align: left; vertical-align: middle; }
+  .engines th:first-child, .engines td:first-child { padding-left: 0; }
+  .engines th:last-child, .engines td:last-child { padding-right: 0; text-align: right; }
+  .engines th {
+    color: var(--ink-2); font-size: 0.75rem; font-weight: 500;
+    padding-top: 0.2rem; border-bottom: 1px solid var(--hairline);
+  }
+  .engines tbody td { border-bottom: 1px solid var(--hairline); }
+  .engines tbody tr:last-child td { border-bottom: none; }
+  .engines .num { text-align: right; }
+  /* Fixed side columns so rows do not shift as states change. */
+  .engines th:nth-child(2) { width: 9.5rem; }
+  .engines th:nth-child(3) { width: 5.5rem; }
+  .engines th:nth-child(4) { width: 7.5rem; }
+  @media (max-width: 34rem) {
+    .engines th:nth-child(n) { width: auto; }
+    .engines th, .engines td { padding-left: 0.4rem; padding-right: 0.4rem; }
+  }
+  .engine-name { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.6rem; overflow-wrap: anywhere; }
+  .engines .pill { white-space: nowrap; }
+  .engines button { white-space: nowrap; }
+  select {
+    padding: 0.3rem 0.45rem; border-radius: 8px;
+    border: 1px solid var(--ring); background: var(--plane); color: var(--ink);
+    font: inherit; font-size: 0.8rem;
+  }
+  select:disabled { opacity: 0.55; }
+  select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .setting {
     display: flex; align-items: center; gap: 0.6rem; margin: 0 0 0.75rem;
     color: var(--ink-2); font-size: 0.9rem;
@@ -611,14 +645,14 @@ CONTROL_HTML = (
     <div class="sub"><span id="lifecycle-dot" class="dot"></span><span id="lifecycle-sub">–</span></div>
   </div>
   <div class="card tile">
-    <div class="label">Active model</div>
+    <div id="active-label" class="label">Active model</div>
     <div id="active-model" class="value name">–</div>
-    <div class="sub">serving requests</div>
+    <div id="active-sub" class="sub">serving requests</div>
   </div>
   <div class="card tile">
-    <div class="label">Pending model</div>
+    <div id="pending-label" class="label">Pending model</div>
     <div id="pending-model" class="value name">–</div>
-    <div class="sub">loading next</div>
+    <div id="pending-sub" class="sub">loading next</div>
   </div>
   <div class="card tile">
     <div class="label">In-flight requests</div>
@@ -637,8 +671,8 @@ CONTROL_HTML = (
 <section class="card section">
   <h2>Runtime settings</h2>
   <div class="body">
-    <label class="setting"><input id="automatic-switch" type="checkbox"> Let requests switch away from the running model</label>
-    <label class="setting"><input id="quick-switch" type="checkbox"> Let a newer target supersede a pending load</label>
+    <label id="automatic-switch-setting" class="setting"><input id="automatic-switch" type="checkbox"> Let requests switch away from the running model</label>
+    <label id="quick-switch-setting" class="setting"><input id="quick-switch" type="checkbox"> Let a newer target supersede a pending load</label>
     <label class="setting">Idle timeout (seconds) <input id="idle-timeout" type="number" min="0" step="any"></label>
     <button id="save-settings" class="primary" type="button">Apply settings</button>
   </div>
@@ -652,6 +686,13 @@ const API = "/api/v1/control";
 const DASH = "–";
 let latestState = null;
 let mutating = false;
+// Multi-engine mode (state.multi_engine === true): one row per model with
+// its own Start/Stop; a row is locked only while its engine is busy.
+let multiMode = false;
+const engineBusy = new Map();   // model -> "start" | "stop" request in flight
+const variantPicks = {};        // model -> variant picked in its row
+let engineSignature = null;     // rows are rebuilt only when this changes
+let pickers = [];
 
 function byId(id) { return document.getElementById(id); }
 function text(id, value) {
@@ -666,7 +707,11 @@ function setMessage(value, failed) {
 }
 function setDisabled(disabled) {
   const controls = document.querySelectorAll("button, input");
-  for (const control of controls) control.disabled = disabled;
+  for (const control of controls) control.disabled = disabled || control.engineLocked === true;
+  for (const picker of pickers) picker.disabled = disabled || picker.engineLocked === true;
+}
+function setLabel(node, value) {
+  if (typeof node.setAttribute === "function") node.setAttribute("aria-label", value);
 }
 // Lifecycle value -> [status dot tone, plain-language sub-line].
 const LIFECYCLE = {
@@ -730,15 +775,28 @@ function variantGroup(name, group, state) {
 function render(state) {
   if (!state || typeof state !== "object") return;
   latestState = state;
+  const multi = state.multi_engine === true;
+  if (multi !== multiMode) applyMode(multi);
   text("lifecycle", state.lifecycle);
   renderLifecycle(state.lifecycle);
-  text("active-model", state.active_model);
-  text("pending-model", state.pending_model);
+  if (multi) {
+    const engines = engineEntries(state);
+    text("active-model", engines.filter((e) => e.lifecycle === "ready").length);
+    text("pending-model", engines.filter((e) => e.lifecycle === "loading").length);
+  } else {
+    text("active-model", state.active_model);
+    text("pending-model", state.pending_model);
+  }
   text("inflight", state.inflight_requests);
   const settings = state.settings || {};
   byId("automatic-switch").checked = settings.automatic_switch === true;
   byId("quick-switch").checked = settings.quick_switch === true;
   byId("idle-timeout").value = String(settings.idle_timeout_seconds ?? 0);
+  if (multi) {
+    renderEngines(state);
+    setDisabled(mutating);
+    return;
+  }
   const list = byId("models");
   list.textContent = "";
   const groups = state.variants && typeof state.variants === "object" ? state.variants : {};
@@ -754,6 +812,181 @@ function render(state) {
     list.appendChild(button);
   }
   setDisabled(mutating);
+}
+// Tile words per mode; multi mode counts engines instead of naming one.
+const TILE_WORDS = {
+  false: {"active-label": "Active model", "active-sub": "serving requests",
+          "pending-label": "Pending model", "pending-sub": "loading next"},
+  true: {"active-label": "Running engines", "active-sub": "ready now",
+         "pending-label": "Loading", "pending-sub": "starting now"},
+};
+function applyMode(multi) {
+  multiMode = multi;
+  engineSignature = null;
+  pickers = [];
+  const words = TILE_WORDS[multi];
+  for (const id of Object.keys(words)) text(id, words[id]);
+  for (const id of ["active-model", "pending-model"]) {
+    const node = byId(id);
+    if (node) node.className = multi ? "value" : "value name";
+  }
+  // Per-row Stop replaces Unload; switch settings do not apply.
+  for (const id of ["unload", "automatic-switch-setting", "quick-switch-setting"]) {
+    const node = byId(id);
+    if (node) node.hidden = multi;
+  }
+  const list = byId("models");
+  if (list) {
+    list.className = multi ? "engines" : "models";
+    list.textContent = "";
+  }
+}
+function engineEntries(state) {
+  return Array.isArray(state.engines)
+    ? state.engines.filter((entry) => entry && typeof entry === "object")
+    : [];
+}
+// Engine lifecycle -> [status dot tone, badge word]; no entry is "Stopped".
+const ENGINE_STATE = {
+  stopped: ["", "Stopped"],
+  ready: ["good", "Ready"],
+  loading: ["serious", "Loading"],
+  unloading: ["serious", "Stopping"],
+  shutting_down: ["serious", "Shutting down"],
+  cleanup_failed: ["critical", "Cleanup failed"],
+};
+const ENGINE_LOCKED = new Set(["loading", "unloading", "shutting_down"]);
+function engineBadge(lifecycle) {
+  const known = ENGINE_STATE[lifecycle] || ["", "Unknown state"];
+  const pill = document.createElement("span");
+  pill.className = lifecycle === "ready" ? "pill" : "pill active";
+  const dot = document.createElement("span");
+  dot.className = known[0] ? "dot " + known[0] : "dot";
+  pill.appendChild(dot);
+  const label = document.createElement("span");
+  label.textContent = known[1];
+  pill.appendChild(label);
+  return pill;
+}
+function cell(tag, className) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  return node;
+}
+function variantPicker(name, group, entry, locked, keyed) {
+  const variants = (Array.isArray(group.variants) ? group.variants : []).map(String);
+  const running = entry && entry.variant != null ? String(entry.variant) : null;
+  const saved = variantPicks[name];
+  const picked = running != null ? running
+    : variants.includes(saved) ? saved
+    : group.active != null ? String(group.active) : variants[0];
+  const picker = document.createElement("select");
+  setLabel(picker, "Variant of " + name);
+  for (const variant of variants) {
+    const option = document.createElement("option");
+    option.value = variant;
+    option.textContent = variant;
+    picker.appendChild(option);
+  }
+  picker.value = picked;
+  // The running variant is fixed until the engine stops.
+  picker.engineLocked = locked || entry != null;
+  picker.controlKey = "pick:" + name;
+  keyed.push(picker);
+  picker.addEventListener("change", function () { variantPicks[name] = picker.value; });
+  pickers.push(picker);
+  return picker;
+}
+function engineRow(name, group, entry, keyed) {
+  const row = document.createElement("tr");
+  const lifecycle = entry ? String(entry.lifecycle) : "stopped";
+  const pending = engineBusy.get(name);
+  const locked = pending !== undefined || ENGINE_LOCKED.has(lifecycle);
+  const nameCell = cell("td");
+  const nameBox = cell("div", "engine-name");
+  const label = document.createElement("span");
+  // An engine whose model left the config keeps a row (to stop it); its
+  // variant, if any, is named since there is no picker.
+  label.textContent = !group && entry && entry.variant != null
+    ? name + "@" + String(entry.variant) : name;
+  nameBox.appendChild(label);
+  const picker = group ? variantPicker(name, group, entry, locked, keyed) : null;
+  if (picker) nameBox.appendChild(picker);
+  nameCell.appendChild(nameBox);
+  row.appendChild(nameCell);
+  const stateCell = cell("td");
+  // A request just sent shows its effect before the next poll does.
+  const shown = pending === "start" && !entry ? "loading"
+    : pending === "stop" && lifecycle === "ready" ? "unloading" : lifecycle;
+  stateCell.appendChild(engineBadge(shown));
+  row.appendChild(stateCell);
+  const inflight = cell("td", "num");
+  inflight.textContent = entry ? String(entry.inflight_requests ?? 0) : DASH;
+  row.appendChild(inflight);
+  const actionCell = cell("td");
+  const button = document.createElement("button");
+  button.type = "button";
+  const stop = entry != null && lifecycle !== "loading";
+  const words = pending === "start" || lifecycle === "loading" ? "Starting…"
+    : pending === "stop" || lifecycle === "unloading" ? "Stopping…"
+    : stop ? "Stop" : "Start";
+  button.textContent = words;
+  setLabel(button, words.replace("…", "") + " " + name);
+  button.engineLocked = locked;
+  button.controlKey = "action:" + name;
+  keyed.push(button);
+  button.addEventListener("click", function () {
+    return stop ? stopEngine(name) : startEngine(name, picker ? picker.value : null);
+  });
+  actionCell.appendChild(button);
+  row.appendChild(actionCell);
+  return row;
+}
+function renderEngines(state) {
+  const list = byId("models");
+  if (!list) return;
+  const groups = state.variants && typeof state.variants === "object" ? state.variants : {};
+  const models = Array.isArray(state.models) ? state.models.map(String) : [];
+  const entries = {};
+  for (const entry of engineEntries(state)) {
+    const name = String(entry.model);
+    entries[name] = entry;
+    // Still running after a reload removed it from the config.
+    if (!models.includes(name)) models.push(name);
+  }
+  const signature = JSON.stringify([models, groups, entries, Array.from(engineBusy)]);
+  if (signature === engineSignature) return;
+  engineSignature = signature;
+  // Keep keyboard focus on the same control across a rebuild.
+  const focused = document.activeElement;
+  const focusKey = focused ? focused.controlKey : undefined;
+  list.textContent = "";
+  pickers = [];
+  const keyed = [];
+  const table = document.createElement("table");
+  const head = document.createElement("thead");
+  const headRow = document.createElement("tr");
+  for (const [title, className] of [["Model", ""], ["State", ""], ["In flight", "num"], ["Action", ""]]) {
+    const th = cell("th", className);
+    th.textContent = title;
+    headRow.appendChild(th);
+  }
+  head.appendChild(headRow);
+  table.appendChild(head);
+  const body = document.createElement("tbody");
+  for (const name of models) {
+    const group = Object.prototype.hasOwnProperty.call(groups, name) ? groups[name] : null;
+    body.appendChild(engineRow(
+      name, group && typeof group === "object" ? group : null,
+      Object.prototype.hasOwnProperty.call(entries, name) ? entries[name] : null, keyed
+    ));
+  }
+  table.appendChild(body);
+  list.appendChild(table);
+  if (focusKey !== undefined) {
+    const match = keyed.find((node) => node.controlKey === focusKey);
+    if (match && typeof match.focus === "function") match.focus();
+  }
 }
 async function decode(response) {
   let data = null;
@@ -803,6 +1036,36 @@ function loadVariant(name, variant) {
   return mutate("/model", "PUT", {model: name, variant: variant});
 }
 function unloadModel() { return mutate("/model", "DELETE"); }
+// One engine's Start or Stop; other rows stay usable while it runs.
+async function engineAction(name, method, body, done) {
+  if (mutating || engineBusy.has(name)) return;
+  engineBusy.set(name, method === "PUT" ? "start" : "stop");
+  setMessage((method === "PUT" ? "Starting " : "Stopping ") + name + "…", false);
+  if (latestState) render(latestState);
+  const options = {method: method, headers: {"X-Model-Switcher-Control": "1"}};
+  if (body !== undefined) {
+    options.headers["Content-Type"] = "application/json";
+    options.body = JSON.stringify(body);
+  }
+  try {
+    const response = await fetch(API + "/engines/" + encodeURIComponent(name), options);
+    const data = await decode(response);
+    engineBusy.delete(name);
+    render(data);
+    setMessage(done, false);
+  } catch (error) {
+    engineBusy.delete(name);
+    setMessage(name + ": " + (error instanceof Error ? error.message : String(error)), true);
+  } finally {
+    engineBusy.delete(name);
+    await refresh();
+  }
+}
+function startEngine(name, variant) {
+  if (variant == null) return engineAction(name, "PUT", undefined, name + " is ready");
+  return engineAction(name, "PUT", {variant: variant}, name + " (" + variant + ") is ready");
+}
+function stopEngine(name) { return engineAction(name, "DELETE", undefined, name + " stopped"); }
 function listOrNone(values) {
   return Array.isArray(values) && values.length ? values.map(String).join(", ") : "none";
 }
@@ -815,7 +1078,16 @@ function reloadSummary(data) {
     "Removed: " + listOrNone(summary.removed),
     "Changed: " + listOrNone(summary.changed),
   ];
-  if (summary.running_changed === true) {
+  const runningChanged = Array.isArray(summary.running_changed_models)
+    ? summary.running_changed_models.map(String) : [];
+  if (runningChanged.length) {
+    // Multi-engine mode: name each running engine the reload affected.
+    const removed = Array.isArray(summary.removed) ? summary.removed.map(String) : [];
+    const kept = runningChanged.filter((name) => !removed.includes(name));
+    const gone = runningChanged.filter((name) => removed.includes(name));
+    if (kept.length) lines.push("Running on their old settings until their next start: " + kept.join(", "));
+    if (gone.length) lines.push("Removed from the config but still running until you stop them: " + gone.join(", "));
+  } else if (summary.running_changed === true) {
     const removed = Array.isArray(summary.removed) ? summary.removed : [];
     if (data.active_model != null && removed.includes(data.active_model)) {
       lines.push("The running model was removed from the config; it keeps serving until you switch or unload it.");
