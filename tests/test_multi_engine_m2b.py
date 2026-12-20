@@ -77,7 +77,7 @@ class TestReload:
     async def test_running_engines_keep_old_settings_after_reload(
         self, monkeypatch, tmp_path
     ):
-        import src.swapper_lifecycle as lifecycle
+        import src.swapper_reload as lifecycle
 
         reserved_seen: list[set[int]] = []
         real_find = lifecycle.find_free_port

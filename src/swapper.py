@@ -50,6 +50,7 @@ from src.swapper_lifecycle import (
     _SwapperLifecycleMixin,
     _SwapSuperseded,
 )
+from src.swapper_reload import _SwapperReloadMixin
 from src.variant_state import VariantStateStore
 
 logger = logging.getLogger("src.swapper")
@@ -65,7 +66,8 @@ def _slot_field(name: str) -> property:
 
 
 class Swapper(
-    _SwapperAdmissionMixin, _SwapperEnginesMixin, _SwapperLifecycleMixin
+    _SwapperAdmissionMixin, _SwapperEnginesMixin, _SwapperLifecycleMixin,
+    _SwapperReloadMixin,
 ):
     """Coordinates model swapping and request routing."""
 

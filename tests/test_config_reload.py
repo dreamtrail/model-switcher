@@ -13,7 +13,7 @@ from aiohttp.test_utils import TestClient
 import pytest
 
 import src.config as config_module
-import src.swapper_lifecycle as lifecycle_module
+import src.swapper_reload as lifecycle_module
 from src.config import load_config
 from src.swapper import Swapper
 from tests.config_reload_helpers import (
