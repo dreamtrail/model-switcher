@@ -182,6 +182,11 @@ class Swapper(
     async def _start_process(
         self, model_name: str, cmd: str, port: int
     ) -> ProcessHandle:
+        if self.multi_engine:
+            # Several engines share one log: tag each upstream line.
+            return await start_process(
+                model_name, cmd, port, log_prefix=model_name
+            )
         return await start_process(model_name, cmd, port)
 
     async def _stop_process(self, handle: ProcessHandle) -> None:
@@ -275,15 +280,21 @@ class Swapper(
         if request.method == "GET":
             if path == "/stats/json":
                 if self.multi_engine:
-                    current_model = self.active_model
-                    inflight = self._total_active_requests()
-                else:
-                    current_model = self._slot.model_name
-                    inflight = self._slot.active_requests
+                    return web.json_response(
+                        self.stats.snapshot(
+                            current_model=self.active_model,
+                            inflight=self._total_active_requests(),
+                            # Model ids, the keys of "models".
+                            running_models=[
+                                slot.model_name
+                                for slot in self._running_engines()
+                            ],
+                        )
+                    )
                 return web.json_response(
                     self.stats.snapshot(
-                        current_model=current_model,
-                        inflight=inflight,
+                        current_model=self._slot.model_name,
+                        inflight=self._slot.active_requests,
                     )
                 )
             if path == "/stats":

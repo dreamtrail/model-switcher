@@ -328,8 +328,14 @@ class StatsCollector(_FrontierRecorder):
         self,
         current_model: str | None = None,
         inflight: int = 0,
+        running_models: list[str] | None = None,
     ) -> dict:
-        """Build the JSON-contract report of all collected statistics."""
+        """Build the JSON-contract report of all collected statistics.
+
+        ``running_models`` (multi-engine mode only) adds the
+        ``running_models`` key and sums the running engines' live rates
+        into the global one (src/stats_live.py).
+        """
         self._prune_request_times()
         now_monotonic = time.monotonic()
         _prune_token_events(self.token_events, now_monotonic)
@@ -342,7 +348,7 @@ class StatsCollector(_FrontierRecorder):
             _prune_engine_samples(ms.engine_samples, now_monotonic)
         now_monotonic = time.monotonic()
         live, global_live = _live_reports(
-            self._models, now_monotonic, current_model,
+            self._models, now_monotonic, current_model, running_models,
         )
         uptime = max(time.time() - self._started_at, 0.0)
         swaps = _swaps_report(self._swap_durations)
@@ -352,7 +358,7 @@ class StatsCollector(_FrontierRecorder):
         }
         # Global busy-time averages sum the per-model accumulators.
         global_decode, global_prefill = _global_aggregates(self._models)
-        return {
+        report = {
             "uptime_seconds": uptime,
             "current_model": current_model,
             "concurrency": {
@@ -370,8 +376,9 @@ class StatsCollector(_FrontierRecorder):
                 now_monotonic=now_monotonic,
                 decode_aggregate=global_decode,
                 prefill_aggregate=global_prefill,
-                # Global: current model's engine rate, else Σ calibrated
-                # tokens / union busy time (all models).
+                # Global: current model's engine rate (multi mode: Σ
+                # running engines' rates), else Σ calibrated tokens /
+                # union busy time (all models).
                 live=global_live,
             ),
             "throughput": {
@@ -392,3 +399,6 @@ class StatsCollector(_FrontierRecorder):
             "models": models,
             "utilization": self._utilization_report(now_monotonic),
         }
+        if running_models is not None:
+            report["running_models"] = sorted(running_models)
+        return report

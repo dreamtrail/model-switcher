@@ -48,9 +48,9 @@ Agreed rules (owner, 2026-12-20; scoping in `artifacts/P-20261220-02/plan.md`):
   - [x] In multi mode, `/control` lists engines with state and a Start/Stop button each; switching settings are hidden; single mode panel unchanged.
 
 ### 4. Stats, logs and docs
-- **Status:** pending
+- **Status:** in-progress
 - **Acceptance:**
-  - [ ] Stats page and `/stats/json` show all running engines; upstream lines carry `[model]` in multi mode.
+  - [x] Stats page and `/stats/json` show all running engines; upstream lines carry `[model]` in multi mode.
   - [ ] docs/CONTROL.md, ARCHITECTURE.md, CLI.md and a decision entry describe the mode; README mentions it.
 
 ## Progress
@@ -59,3 +59,4 @@ Agreed rules (owner, 2026-12-20; scoping in `artifacts/P-20261220-02/plan.md`):
 - 2026-12-20: milestone 2 in progress. P-20261220-04 done: `--multi-engine` core in `src/swapper_engines.py`, per-engine start/stop endpoints, routing, variants, per-engine idle, parallel shutdown; real-process E2E `tests/test_multi_engine_e2e.py`; full suite 1700 passed; review PASS after one repair (crashed engine was still counted) (`artifacts/P-20261220-04/plan.md`). For M4 docs: in multi mode a client disconnect does not cancel a load, and joins have no queue limit. Next: P-20261220-05 (reload, engine metrics, control_busy, two leftover minors).
 - 2026-12-20: milestone 2 complete. P-20261220-05 done: per-engine reload (`running_changed_models` in multi mode), one engine-metrics poller per engine, per-engine control_busy tests, crashed/failed-stop slot leftovers; full suite 1711 passed; review PASS (`artifacts/P-20261220-05/plan.md`). For M3: the panel reload note uses singular generic text when several engines run (src/control.py:818-825). Next: milestone 3 (control panel per engine).
 - 2026-12-20: milestone 3 complete. P-20261220-06 done: multi-mode `/control` with a row per model (state badge, in-flight, Start/Stop, variant picker), switch settings hidden, reload note names engines; single-mode panel pixel-identical; full suite 1720 passed; review PASS (`artifacts/P-20261220-06/plan.md`). Leftovers for M4: picker blank when a reload removed the running variant; no test that Stop on a removed engine sends DELETE; Lifecycle sub-line says "No model loaded" in multi idle. Next: milestone 4 (P-20261220-07).
+- 2026-12-20: P-20261220-07 done: `/stats/json` `running_models` (multi only), overall live rate sums decoding engines, stats page marks every running engine, `[model]` upstream log prefix in multi mode, panel leftovers fixed; single mode output identical to before; full suite 1745 passed; review PASS (`artifacts/P-20261220-07/plan.md`). Next: P-20261220-08 docs.

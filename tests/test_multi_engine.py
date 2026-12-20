@@ -63,7 +63,7 @@ async def _stack(monkeypatch, *, idle_timeout: float = 0, **kwargs):
     fail: set[str] = set()
     by_port = {port: model_id for model_id, port in PORTS.items()}
 
-    async def start(model, cmd, port):
+    async def start(model, cmd, port, **_kwargs):
         events.append(("start", model))
         if model in fail:
             raise OSError("exec failed")

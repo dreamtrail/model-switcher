@@ -586,6 +586,7 @@ CONTROL_HTML = (
   .engines th {
     color: var(--ink-2); font-size: 0.75rem; font-weight: 500;
     padding-top: 0.2rem; border-bottom: 1px solid var(--hairline);
+    white-space: nowrap;
   }
   .engines tbody td { border-bottom: 1px solid var(--hairline); }
   .engines tbody tr:last-child td { border-bottom: none; }
@@ -723,7 +724,9 @@ const LIFECYCLE = {
   cleanup_failed: ["critical", "Cleanup failed"],
 };
 function renderLifecycle(value) {
-  const known = LIFECYCLE[value] || ["", value == null ? DASH : "Unknown state"];
+  // Multi mode runs engines, not one loaded model.
+  const known = multiMode && value === "idle" ? ["", "No engine running"]
+    : LIFECYCLE[value] || ["", value == null ? DASH : "Unknown state"];
   const dot = byId("lifecycle-dot");
   if (dot) dot.className = known[0] ? "dot " + known[0] : "dot";
   text("lifecycle-sub", known[1]);
@@ -876,6 +879,8 @@ function cell(tag, className) {
 function variantPicker(name, group, entry, locked, keyed) {
   const variants = (Array.isArray(group.variants) ? group.variants : []).map(String);
   const running = entry && entry.variant != null ? String(entry.variant) : null;
+  // A reload may have removed the running variant; still show it.
+  if (running != null && !variants.includes(running)) variants.push(running);
   const saved = variantPicks[name];
   const picked = running != null ? running
     : variants.includes(saved) ? saved

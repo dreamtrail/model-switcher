@@ -106,7 +106,9 @@ class ProcessHandle:
     cleanup_task: asyncio.Task | None = field(default=None, repr=False)
 
 
-async def _drain_stream(reader: asyncio.StreamReader) -> None:
+async def _drain_stream(
+    reader: asyncio.StreamReader, prefix: str | None = None
+) -> None:
     """Read lines from a stream and log them as upstream output."""
     try:
         while True:
@@ -115,14 +117,20 @@ async def _drain_stream(reader: asyncio.StreamReader) -> None:
                 break
             text = line.decode("utf-8", errors="replace").rstrip("\n\r")
             if text:
-                _log_upstream_line(text)
+                _log_upstream_line(text, prefix)
     except asyncio.CancelledError:
         pass
 
 
-def _log_upstream_line(text: str) -> None:
-    """Log an upstream output line at the level indicated by the line."""
+def _log_upstream_line(text: str, prefix: str | None = None) -> None:
+    """Log an upstream output line at the level indicated by the line.
+
+    ``prefix`` (multi-engine mode: the model id) is logged as
+    ``[prefix] line``; the level still comes from the original line.
+    """
     level = _upstream_log_level(text)
+    if prefix is not None:
+        text = f"[{prefix}] {text}"
     if level == logging.INFO:
         logger.log(level, text, extra={"plain_upstream": True})
         return
@@ -183,7 +191,7 @@ def _basalt_log_level(message: str) -> int:
 
 
 async def start_process(
-    model_name: str, cmd: str, port: int
+    model_name: str, cmd: str, port: int, *, log_prefix: str | None = None
 ) -> ProcessHandle:
     """Start an upstream process and pipe its output.
 
@@ -191,6 +199,8 @@ async def start_process(
         model_name: Human-readable model identifier for lifecycle logs.
         cmd: Shell command to execute.
         port: Port the process should listen on.
+        log_prefix: When set, each output line is logged as
+            ``[log_prefix] line`` (multi-engine mode).
 
     Returns:
         ProcessHandle wrapping the running process.
@@ -214,11 +224,11 @@ async def start_process(
     )
 
     stdout_task = asyncio.create_task(
-        _drain_stream(process.stdout),
+        _drain_stream(process.stdout, log_prefix),
         name=f"stdout-{model_name}",
     )
     stderr_task = asyncio.create_task(
-        _drain_stream(process.stderr),
+        _drain_stream(process.stderr, log_prefix),
         name=f"stderr-{model_name}",
     )
 

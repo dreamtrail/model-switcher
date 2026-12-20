@@ -22,6 +22,7 @@ def _live_reports(
     models: dict[str, _ModelStats],
     now_monotonic: float,
     current_model: str | None = None,
+    running_models: list[str] | None = None,
 ) -> tuple[dict[str, dict], dict]:
     """Per-model and global live generation rates.
 
@@ -32,7 +33,9 @@ def _live_reports(
     Busy time is the union of ended and active decode intervals,
     floored at 1 s. The rate is 0 while no decode is active. Global
     uses the current model's engine rate when it has one and no other
-    model is decoding; otherwise the summed estimate.
+    model is decoding; otherwise the summed estimate. Multi-engine mode
+    (``running_models`` set): the sum of the decoding models' engine
+    rates when each of them has one; otherwise the summed estimate.
     """
     per_model: dict[str, dict] = {}
     all_intervals: list[tuple[float, float]] = []
@@ -74,6 +77,17 @@ def _live_reports(
             "tokens_per_chunk": ratio,
         }
     busy = _busy_seconds(all_intervals, now_monotonic)
+    if running_models is not None:
+        engine_tps = _engines_tps(models, per_model, running_models)
+        if engine_tps is not None:
+            return per_model, {
+                "tps": engine_tps,
+                "estimate": False,
+                "source": "engine",
+                "busy_s": busy,
+                "tokens_per_chunk": None,
+            }
+        return per_model, _estimate_live(total_tokens, busy, any_active)
     current = per_model.get(current_model)
     others_active = any(
         ms.active_decodes
@@ -92,14 +106,38 @@ def _live_reports(
             "tokens_per_chunk": None,
         }
     else:
-        global_live = {
-            "tps": (
-                total_tokens / max(busy, LIVE_BUSY_FLOOR_S)
-                if any_active else 0.0
-            ),
-            "estimate": True,
-            "source": "estimate",
-            "busy_s": busy,
-            "tokens_per_chunk": None,
-        }
+        global_live = _estimate_live(total_tokens, busy, any_active)
     return per_model, global_live
+
+
+def _estimate_live(total_tokens: float, busy: float, any_active: bool) -> dict:
+    """Global live rate from calibrated tokens over union busy time."""
+    return {
+        "tps": (
+            total_tokens / max(busy, LIVE_BUSY_FLOOR_S)
+            if any_active else 0.0
+        ),
+        "estimate": True,
+        "source": "estimate",
+        "busy_s": busy,
+        "tokens_per_chunk": None,
+    }
+
+
+def _engines_tps(
+    models: dict[str, _ModelStats],
+    per_model: dict[str, dict],
+    running_models: list[str],
+) -> float | None:
+    """Summed engine rate of the decoding models (none decoding: of the
+    running ones, which then read 0), or None when one of them has no
+    engine rate or there is none. Running engines without stats yet add
+    nothing."""
+    names = {name for name, ms in models.items() if ms.active_decodes}
+    if not names:
+        names = {name for name in running_models if name in per_model}
+    if not names or any(
+        per_model[name]["source"] != "engine" for name in names
+    ):
+        return None
+    return sum(per_model[name]["tps"] for name in names)

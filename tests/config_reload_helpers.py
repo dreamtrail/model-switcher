@@ -31,7 +31,7 @@ class Fakes:
         self.stop_gate: asyncio.Event | None = None
         self.on_stop = None
 
-        async def start(model, cmd, port):
+        async def start(model, cmd, port, **_kwargs):
             self.started.append((model, cmd, port))
             return ProcessHandle(model, port, FakeProcess(len(self.started)))
 

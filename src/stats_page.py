@@ -352,8 +352,20 @@ function currentName(data) {
   return data.current_model == null ? null : String(data.current_model);
 }
 
+// Multi-engine mode only: ids of the running engines (keys of "models").
+function runningNames(data) {
+  return Array.isArray(data.running_models) ? data.running_models.map(String) : null;
+}
+
+function isLoaded(data, name) {
+  const running = runningNames(data);
+  return running ? running.includes(name) : name === currentName(data);
+}
+
 function renderTiles(data) {
-  const current = currentName(data);
+  const running = runningNames(data);
+  const current = running ? (running.length ? running.join(", ") : null) :
+    currentName(data);
   const req = obj(data.requests);
   const conc = obj(data.concurrency);
   const loads = obj(data.loads);
@@ -364,10 +376,13 @@ function renderTiles(data) {
     model.className = current == null ? "value name idle" :
       (current.length > LONG_NAME ? "value name long" : "value name");
     model.title = current == null ? "" : current;
+    const label = model.previousElementSibling;
+    if (running && label) label.textContent = "Running engines";
   }
   const dot = byId("kpi-model-dot");
   if (dot) dot.hidden = current == null;
-  const modelSub = setText("kpi-model-sub", current == null ? "Idle" : "Serving");
+  const modelSub = setText("kpi-model-sub", current == null ? "Idle" :
+    (running && running.length > 1 ? "Serving · " + running.length + " engines" : "Serving"));
   if (modelSub) modelSub.className = current == null ? "" : "serving";
 
   const genRates = obj(obj(req.rates).generation_tps);
@@ -519,14 +534,14 @@ function buildRow(cells, loaded, className) {
   return tr;
 }
 
-function orderedModels(models, current) {
+function orderedModels(models, loaded) {
   const total = (m) => {
     const t = obj(obj(m).requests).total;
     return isNum(t) ? t : 0;
   };
   return Object.entries(obj(models)).sort(function (a, b) {
-    const aCur = current != null && a[0] === current;
-    const bCur = current != null && b[0] === current;
+    const aCur = loaded(a[0]);
+    const bCur = loaded(b[0]);
     if (aCur !== bCur) return aCur ? -1 : 1;
     const diff = total(b[1]) - total(a[1]);
     if (diff) return diff;
@@ -536,11 +551,12 @@ function orderedModels(models, current) {
 
 function renderTable(data) {
   const tbody = byId("models");
-  const current = currentName(data);
+  // Loaded rows (every running engine in multi mode) come first.
+  const isCur = function (name) { return isLoaded(data, name); };
   if (tbody) {
     tbody.textContent = "";
-    for (const [name, m] of orderedModels(data.models, current)) {
-      const loaded = name === current;
+    for (const [name, m] of orderedModels(data.models, isCur)) {
+      const loaded = isCur(name);
       tbody.appendChild(buildRow(rowCells(String(name), obj(m).requests),
         loaded, loaded ? "loaded" : ""));
     }
