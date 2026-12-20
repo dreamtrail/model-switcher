@@ -28,6 +28,38 @@ Some engines go quiet for a long time mid-stream (for example while building a t
 ./run.sh --config config.yaml --sse-keepalive 0    # off
 ```
 
+### Examples
+
+Each command uses only the flags in the table above. `./run.sh` and the installed `model-switcher` command take the same flags ([SETUP](SETUP.md#foreground--development)).
+
+```bash
+# Default address 127.0.0.1:8080, one model at a time
+./run.sh --config config.yaml
+
+# Listen on all interfaces, port 9000
+./run.sh --config config.yaml --host 0.0.0.0 --port 9000
+
+# Let requests replace the running model, and a newer request replace
+# a model that is still loading
+./run.sh --config config.yaml --automatic-switch --quick-switch
+
+# Run several models at once; stop each one after 1 hour without traffic
+./run.sh --config config.yaml --multi-engine --idle-timeout 1h
+
+# Never unload an idle model
+./run.sh --config config.yaml --idle-timeout 0
+
+# Give slow models 300 s to load, and send SSE keepalives every 10 s
+./run.sh --config config.yaml --timeout 300 --sse-keepalive 10
+
+# Add timestamps to log lines
+./run.sh --config config.yaml --timestamp
+```
+
+`--multi-engine` together with `--automatic-switch` or `--quick-switch` exits with code 2. How each switching mode behaves is in [CONTROL](CONTROL.md#automatic-switching).
+
+`./run.sh --help` prints the same flags and examples.
+
 ### Upstream connections
 
 The switcher keeps idle connections to the upstream open for reuse, for `--upstream-keepalive` seconds (default 4). Keep this value below the upstream's own idle keep-alive limit. vLLM (uvicorn) closes idle connections after 5 s; if the switcher reuses a connection at the moment the upstream closes it, sending fails (for example `[Errno 32] Broken pipe`).

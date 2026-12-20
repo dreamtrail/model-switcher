@@ -74,60 +74,87 @@ def parse_positive_seconds(value: str) -> float:
     return seconds
 
 
+HELP_DESCRIPTION = """\
+Reverse proxy that starts, stops, and routes to local AI model servers.
+
+Each request goes to the model named in its "model" field. The models
+and their launch commands come from a YAML config file. A model that
+has had no traffic for --idle-timeout is stopped to free VRAM. The
+browser control panel is at /control and statistics are at /stats.
+
+Once the switcher is listening, SIGHUP reloads the config file without
+a restart; SIGINT or SIGTERM stops every running model and exits.
+"""
+
+HELP_EPILOG = """\
+examples:
+  Start with the default address (127.0.0.1:8080):
+    model-switcher --config config.yaml
+
+  Listen on all interfaces, port 9000:
+    model-switcher --config config.yaml --host 0.0.0.0 --port 9000
+
+  Let requests replace the running model; a newer request also
+  replaces a model that is still loading:
+    model-switcher --config config.yaml --automatic-switch --quick-switch
+
+  Run several models at once; stop each after 1 hour without traffic:
+    model-switcher --config config.yaml --multi-engine --idle-timeout 1h
+
+  Never unload an idle model:
+    model-switcher --config config.yaml --idle-timeout 0
+
+  Allow slow loads (300 s) and send SSE keepalives every 10 s:
+    model-switcher --config config.yaml --timeout 300 --sse-keepalive 10
+
+  Add timestamps to log lines:
+    model-switcher --config config.yaml --timestamp
+
+exit status:
+  0 on normal shutdown, 1 on an error, such as a bad config file,
+  2 on a usage error.
+
+see also:
+  docs/CLI.md (flags, timeouts, keepalives), docs/CONFIGURATION.md
+  (config file), docs/CONTROL.md (switching, control panel, API)
+"""
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     """Parse command-line arguments."""
     parser = argparse.ArgumentParser(
         prog="model-switcher",
-        description="Automatic model swapping reverse proxy",
+        description=HELP_DESCRIPTION,
+        epilog=HELP_EPILOG,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument(
         "--version",
         action="version",
         version=f"%(prog)s {__version__}",
     )
-    parser.add_argument(
+
+    listener = parser.add_argument_group("config and listener")
+    listener.add_argument(
         "--config",
         required=True,
-        help="Path to YAML config file",
+        metavar="FILE",
+        help="Path to YAML config file (required)",
     )
-    parser.add_argument(
+    listener.add_argument(
         "--host",
         default="127.0.0.1",
         help="Bind address (default: 127.0.0.1)",
     )
-    parser.add_argument(
+    listener.add_argument(
         "--port",
         type=int,
         default=8080,
         help="Listen port (default: 8080)",
     )
-    parser.add_argument(
-        "--timeout",
-        type=int,
-        default=60,
-        help=(
-            "For positive values: total swap/non-stream timeout and "
-            "stream connection/read-inactivity timeout in seconds; "
-            "streams have no total timeout (default: 60)"
-        ),
-    )
-    parser.add_argument(
-        "--idle-timeout",
-        type=parse_duration,
-        default=parse_duration("30m"),
-        metavar="DURATION",
-        help="Unload idle model after duration (default: 30m; 0 disables)",
-    )
-    parser.add_argument(
-        "--quick-switch",
-        action="store_true",
-        default=False,
-        help=(
-            "Let a different-model request supersede a model that is still "
-            "loading (default: off)"
-        ),
-    )
-    parser.add_argument(
+
+    switching = parser.add_argument_group("model switching")
+    switching.add_argument(
         "--automatic-switch",
         action="store_true",
         default=False,
@@ -137,7 +164,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             "running)"
         ),
     )
-    parser.add_argument(
+    switching.add_argument(
+        "--quick-switch",
+        action="store_true",
+        default=False,
+        help=(
+            "Let a different-model request supersede a model that is still "
+            "loading (default: off)"
+        ),
+    )
+    switching.add_argument(
         "--multi-engine",
         action="store_true",
         default=False,
@@ -149,7 +185,26 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             "--automatic-switch or --quick-switch (default: off)"
         ),
     )
-    parser.add_argument(
+    switching.add_argument(
+        "--idle-timeout",
+        type=parse_duration,
+        default=parse_duration("30m"),
+        metavar="DURATION",
+        help="Unload idle model after duration (default: 30m; 0 disables)",
+    )
+
+    timeouts = parser.add_argument_group("timeouts and connections")
+    timeouts.add_argument(
+        "--timeout",
+        type=int,
+        default=60,
+        help=(
+            "For positive values: total swap/non-stream timeout and "
+            "stream connection/read-inactivity timeout in seconds; "
+            "streams have no total timeout (default: 60)"
+        ),
+    )
+    timeouts.add_argument(
         "--sse-keepalive",
         type=parse_non_negative_seconds,
         default=15.0,
@@ -159,7 +214,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             "seconds without stream data (default: 15; 0 disables)"
         ),
     )
-    parser.add_argument(
+    timeouts.add_argument(
         "--upstream-keepalive",
         type=parse_positive_seconds,
         default=4.0,
@@ -170,7 +225,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             "(default: 4)"
         ),
     )
-    parser.add_argument(
+
+    logging_group = parser.add_argument_group("logging")
+    logging_group.add_argument(
         "--timestamp",
         action="store_true",
         default=False,

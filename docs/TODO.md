@@ -2,8 +2,6 @@
 
 ## NEXT
 
-- [P-20260612-04] Add `--help` man-page style output and CLI examples to docs/CLI.md
-
 ## DISCOVERED
 
 - [P-20261219-02] Basalt log gaps: `bin/basalt` launcher error lines (basalt::log::error) and `engine_echo` lines were not read at v0.9.0, so they may log as info (see `artifacts/P-20261219-01/plan.md` § Independent review 1)
