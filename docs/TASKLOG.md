@@ -116,3 +116,4 @@
 - [P-20260612-03] Add integration test for full lifecycle (start → request → swap → shutdown) — DONE 2026-12-20 15:18 +0900
 - [P-20260612-04] Add `--help` man-page style output and CLI examples to docs/CLI.md — DONE 2026-12-20 15:49 +0900
 - [P-20261228-01] /stats Running engines tile: show one engine per line instead of a comma-joined list (see `artifacts/P-20261228-01/plan.md`) — DONE 2026-12-28 13:49 +0900
+- [P-20261228-02] /control engine table: Stop button cut off on phones; hide the state word on narrow screens (see `artifacts/P-20261228-02/plan.md`) — DONE 2026-12-28 13:56 +0900

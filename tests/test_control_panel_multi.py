@@ -12,6 +12,7 @@ from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
 from src.config import Config, ModelConfig, VariantGroup
+from src.control_page import CONTROL_HTML
 from src.swapper import Swapper
 from tests import test_control_panel as panel_tests
 
@@ -134,8 +135,8 @@ class TestMultiPanelJavaScript:
 
         name, pill, inflight, button = cells(a)
         assert name["text"] == "a"
-        assert pill["className"] == "pill"
-        assert [c["className"] for c in pill["children"]] == ["dot good", ""]
+        assert pill["className"] == "pill dot-only"
+        assert [c["className"] for c in pill["children"]] == ["dot good", "word"]
         assert pill["text"] == "Ready"
         assert inflight == "2"
         assert (button["text"], button["disabled"]) == ("Stop", False)
@@ -147,8 +148,8 @@ class TestMultiPanelJavaScript:
         # The running (here: loading) variant is shown and fixed.
         assert (picker["value"], picker["disabled"]) == ("vision", True)
         assert pill["text"] == "Loading"
-        assert pill["className"] == "pill active"
-        assert [c["className"] for c in pill["children"]] == ["dot serious", ""]
+        assert pill["className"] == "pill active dot-only"
+        assert [c["className"] for c in pill["children"]] == ["dot serious", "word"]
         assert (button["text"], button["disabled"]) == ("Starting…", True)
 
         name, pill, inflight, button = cells(hostile)
@@ -156,6 +157,44 @@ class TestMultiPanelJavaScript:
         assert pill["text"] == "Stopped"
         assert inflight == "–"
         assert (button["text"], button["disabled"]) == ("Start", False)
+
+    def test_badge_words_stay_and_only_everyday_ones_hide_on_phones(self):
+        output = _execute(EXTRA + r'''
+(async () => {
+  await flush();
+  console.log(JSON.stringify(Object.fromEntries(
+    ["stopped", "ready", "loading", "unloading", "shutting_down",
+     "cleanup_failed", "other"].map((lifecycle) => {
+      const pill = engineBadge(lifecycle);
+      return [lifecycle, [pill.children[1].textContent,
+                          pill.className.split(" ").includes("dot-only")]];
+    }))));
+})();
+''', [_ok(MULTI)])
+        assert output == {
+            "stopped": ["Stopped", True],
+            "ready": ["Ready", True],
+            "loading": ["Loading", True],
+            "unloading": ["Stopping", True],
+            "shutting_down": ["Shutting down", False],
+            "cleanup_failed": ["Cleanup failed", False],
+            "other": ["Unknown state", False],
+        }
+
+    def test_phone_rules_hide_the_word_visually_only(self):
+        # The layout itself is measured in a real browser (P-20261228-02).
+        start = CONTROL_HTML.index(".engines .pill.dot-only .word {")
+        rule = CONTROL_HTML[start:CONTROL_HTML.index("}", start)]
+        assert "clip-path: inset(50%)" in rule
+        assert "display" not in rule and "visibility" not in rule
+        # Only inside the phone media block, after the rules it overrides.
+        media = CONTROL_HTML.rindex("@media", 0, start)
+        assert CONTROL_HTML.startswith("@media (max-width: 34rem)", media)
+        assert media > CONTROL_HTML.index(".engines .pill { white-space: nowrap; }")
+        assert media > CONTROL_HTML.index("  select {")
+        # The same block lets a long variant name shrink with its column.
+        block = CONTROL_HTML[media:CONTROL_HTML.index("\n  }\n", media)]
+        assert ".engines select { width: 100%; max-width: max-content; min-width: 0; }" in block
 
     def test_start_stop_requests_and_picked_variant(self):
         responses = [_ok(MULTI)] + [_ok(STOPPED)] * 7

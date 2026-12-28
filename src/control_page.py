@@ -100,10 +100,6 @@ CONTROL_HTML = (
   .engines th:nth-child(2) { width: 9.5rem; }
   .engines th:nth-child(3) { width: 5.5rem; }
   .engines th:nth-child(4) { width: 7.5rem; }
-  @media (max-width: 34rem) {
-    .engines th:nth-child(n) { width: auto; }
-    .engines th, .engines td { padding-left: 0.4rem; padding-right: 0.4rem; }
-  }
   .engine-name { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.6rem; overflow-wrap: anywhere; }
   .engines .pill { white-space: nowrap; }
   .engines button { white-space: nowrap; }
@@ -114,6 +110,21 @@ CONTROL_HTML = (
   }
   select:disabled { opacity: 0.55; }
   select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  /* Phones: only the model column gives way, so the action button always
+     fits. Must follow the .engines and select rules it overrides. */
+  @media (max-width: 34rem) {
+    .engines th:nth-child(n) { width: auto; }
+    .engines th, .engines td { padding-left: 0.25rem; padding-right: 0.25rem; }
+    .engines .pill { white-space: normal; }
+    /* Everyday states show the dot only; screen readers still get the word. */
+    .engines .pill.dot-only { position: relative; padding: 0.3rem; }
+    .engines .pill.dot-only .word {
+      position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+      overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+    }
+    /* A percentage width lets the picker shrink below its longest option. */
+    .engines select { width: 100%; max-width: max-content; min-width: 0; }
+  }
   .setting {
     display: flex; align-items: center; gap: 0.6rem; margin: 0 0 0.75rem;
     color: var(--ink-2); font-size: 0.9rem;
@@ -363,15 +374,19 @@ const ENGINE_STATE = {
   shutting_down: ["serious", "Shutting down"],
   cleanup_failed: ["critical", "Cleanup failed"],
 };
+// States whose word is hidden on phones; the button and dot tell them apart.
+const ENGINE_DOT_ONLY = new Set(["stopped", "ready", "loading", "unloading"]);
 const ENGINE_LOCKED = new Set(["loading", "unloading", "shutting_down"]);
 function engineBadge(lifecycle) {
   const known = ENGINE_STATE[lifecycle] || ["", "Unknown state"];
   const pill = document.createElement("span");
-  pill.className = lifecycle === "ready" ? "pill" : "pill active";
+  pill.className = (lifecycle === "ready" ? "pill" : "pill active")
+    + (ENGINE_DOT_ONLY.has(lifecycle) ? " dot-only" : "");
   const dot = document.createElement("span");
   dot.className = known[0] ? "dot " + known[0] : "dot";
   pill.appendChild(dot);
   const label = document.createElement("span");
+  label.className = "word";
   label.textContent = known[1];
   pill.appendChild(label);
   return pill;
