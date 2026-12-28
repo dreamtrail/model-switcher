@@ -188,10 +188,10 @@ def extract_model(
 
     try:
         data = json.loads(body)
-    except (json.JSONDecodeError, UnicodeDecodeError, TypeError,
-            RecursionError):
-        # UnicodeDecodeError: a non-UTF-8 body; RecursionError: deeply
-        # nested JSON.
+    except (ValueError, TypeError, RecursionError):
+        # ValueError covers JSONDecodeError, UnicodeDecodeError (a non-UTF-8
+        # body), and an integer over the 4300-digit limit. RecursionError:
+        # JSON nested deeper than the parser allows.
         return None
     if not isinstance(data, dict):
         return None
@@ -271,10 +271,9 @@ def _extract_usage(body: bytes | None, outcome: Outcome) -> None:
         return
     try:
         data = json.loads(body)
-    except (
-        json.JSONDecodeError, UnicodeDecodeError, TypeError, RecursionError,
-    ):
-        # UnicodeDecodeError: a non-UTF-8 (e.g. binary) body.
+    except (ValueError, TypeError, RecursionError):
+        # ValueError covers JSONDecodeError, UnicodeDecodeError (a non-UTF-8
+        # or binary body), and an integer over the 4300-digit limit.
         # RecursionError: JSON nested deeper than the parser allows. The
         # reply must still reach the client unchanged, so it is not an error.
         return
@@ -359,10 +358,9 @@ def _process_sse_line(line: bytes, outcome: Outcome) -> None:
         return
     try:
         event = json.loads(payload)
-    except (
-        json.JSONDecodeError, UnicodeDecodeError, TypeError, RecursionError,
-    ):
-        # UnicodeDecodeError: a non-UTF-8 data line.
+    except (ValueError, TypeError, RecursionError):
+        # ValueError covers JSONDecodeError, UnicodeDecodeError (a non-UTF-8
+        # data line), and an integer over the 4300-digit limit.
         # RecursionError: a data line nested deeper than the parser allows.
         # The line is still forwarded; only its token fields are skipped.
         return

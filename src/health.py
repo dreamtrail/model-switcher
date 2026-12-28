@@ -17,7 +17,9 @@ async def _health_200_is_ready(response: aiohttp.ClientResponse) -> bool:
     """Keep unloaded models pending without narrowing generic health checks."""
     try:
         payload = await response.json(content_type=None)
-    except (aiohttp.ClientError, UnicodeError, ValueError):
+    except (aiohttp.ClientError, UnicodeError, ValueError, RecursionError):
+        # RecursionError: JSON nested past the parser's limit. Like any other
+        # unparseable 200 body, it still counts as ready.
         return True
 
     if not isinstance(payload, dict):

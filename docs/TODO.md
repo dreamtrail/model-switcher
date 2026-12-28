@@ -4,8 +4,8 @@
 
 ## DISCOVERED
 
-- [P-20261228-05] src/health.py:19 parses `/health` replies without catching RecursionError; a 200 reply nested too deep fails the model load with 500 `model_start_failed` instead of counting as ready like other non-JSON (reproduced, see `artifacts/P-20261116-14/reviewer-05-probe.txt`)
-- [P-20261228-03] JSON with an integer over 4300 digits raises a plain ValueError that src/proxy.py:190,273,357 and src/swapper.py:721 don't catch (requests and upstream replies); found by P-20261116-14
+- [P-20261228-06] Huge but parseable numbers in a model server's usage/timings break the statistics math: a good reply becomes HTTP 500 (src/stats_records.py:183) and the stats snapshot can raise (notes: artifacts/P-20261228-06/notes.md)
+- [P-20261228-07] JSON handling minors: `/health` with an odd charset raises LookupError (src/health.py:19); `1e999` in a streaming request is forwarded as `Infinity`; RecursionError gaps on older Python (notes: artifacts/P-20261228-07/notes.md)
 - [P-20261220-13] CLI has no `--verbose`/`--quiet`; logging is fixed at INFO (src/cli.py); found by P-20260612-04 (see `artifacts/P-20260612-04/plan.md` § Inspect)
 - [P-20261220-12] docs/CONFIGURATION.md Basalt launcher line still explains `exec` as "so SIGTERM reaches the server"; TabbyAPI/TensorFold now say tracked pid/exit code (see `artifacts/P-20261006-02/plan.md` § Independent review)
 - [P-20261219-02] Basalt log gaps: `bin/basalt` launcher error lines (basalt::log::error) and `engine_echo` lines were not read at v0.9.0, so they may log as info (see `artifacts/P-20261219-01/plan.md` § Independent review 1)

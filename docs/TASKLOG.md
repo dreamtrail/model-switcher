@@ -119,3 +119,5 @@
 - [P-20261228-02] /control engine table: Stop button cut off on phones; hide the state word on narrow screens (see `artifacts/P-20261228-02/plan.md`) — DONE 2026-12-28 13:56 +0900
 - [P-20261116-14] Upstream body parsing (`_extract_usage` src/proxy.py:268, SSE events :352) doesn't catch RecursionError; a deeply nested model-server reply could still raise (see `artifacts/P-20261116-14/plan.md`) — DONE 2026-12-28 14:12 +0900
 - [P-20261228-04] Per-model `idle_timeout` in the config file, so one engine can unload when idle while others stay loaded (see `artifacts/P-20261228-04/plan.md`) — DONE 2026-12-28 14:38 +0900
+- [P-20261228-05] src/health.py:19 parses `/health` replies without catching RecursionError; a 200 reply nested too deep fails the model load with 500 `model_start_failed` instead of counting as ready like other non-JSON (reproduced, see `artifacts/P-20261116-14/reviewer-05-probe.txt`) — DONE 2026-12-28 15:07 +0900
+- [P-20261228-03] JSON with an integer over 4300 digits raises a plain ValueError that src/proxy.py:190,273,357 and src/swapper.py:721 don't catch (requests and upstream replies); found by P-20261116-14 — DONE 2026-12-28 15:07 +0900

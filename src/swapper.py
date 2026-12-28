@@ -719,10 +719,10 @@ class Swapper(
         try:
             if body:
                 data = json.loads(body)
-        except (json.JSONDecodeError, UnicodeDecodeError, TypeError,
-                RecursionError):
-            # UnicodeDecodeError: a non-UTF-8 body; RecursionError: deeply
-            # nested JSON.
+        except (ValueError, TypeError, RecursionError):
+            # ValueError covers JSONDecodeError, UnicodeDecodeError (a
+            # non-UTF-8 body), and an integer over the 4300-digit limit.
+            # RecursionError: deeply nested JSON.
             pass
         if isinstance(data, dict):
             is_stream = data.get("stream", False)

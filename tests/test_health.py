@@ -28,6 +28,15 @@ class TestWaitForReady:
             pytest.param(b'{"status":"warming"}', "application/json", id="unknown-status"),
             pytest.param(b'{"status":"loading"}', "application/json", id="loading-status"),
             pytest.param(b'{"status":"error"}', "application/json", id="error-status"),
+            pytest.param(b"[" * 100000, "application/json", id="deeply-nested-open"),
+            pytest.param(
+                b"[" * 100000 + b"]" * 100000, "application/json",
+                id="deeply-nested-balanced",
+            ),
+            pytest.param(
+                b'{"status":"ok","n":' + b"9" * 5000 + b"}",
+                "application/json", id="huge-integer",
+            ),
         ),
     )
     async def test_legacy_200_bodies_remain_ready_without_models_fallback(
