@@ -334,7 +334,8 @@ class TestStatsPage:
 
         output = page._execute(TILE.replace("DATA", json.dumps(MULTI_STATS)))
         assert output["label"] == "Running engines"
-        assert output["value"] == "b, a"
+        assert output["value"] == "b\na"
+        assert output["valueClass"] == "value name long list"
         assert output["dotHidden"] is False
         assert output["sub"] == "Serving · 2 engines"
         assert output["rows"] == [
@@ -342,6 +343,37 @@ class TestStatsPage:
             ["a", "slot dot good", "50.0"],
             ["idle", "slot", "–"],
         ]
+
+    def test_three_running_engines_get_one_line_each(self):
+        import json
+
+        long_id = "qwen3.8-flash-next-with-a-very-long-variant-name-that-overflows@splash-iq4-extended"
+        data = {**MULTI_STATS, "running_models": [
+            "qwen3.8-flash-next@splash-iq4", "qwen4-35b-a3b@splash-qwen4-35b", long_id,
+        ]}
+        output = page._execute(TILE.replace("DATA", json.dumps(data)))
+        assert output["value"] == "\n".join([
+            "qwen3.8-flash-next@splash-iq4", "qwen4-35b-a3b@splash-qwen4-35b", long_id,
+        ])
+        assert output["valueClass"] == "value name long list"
+        assert output["sub"] == "Serving · 3 engines"
+
+    def test_one_running_engine_keeps_single_line_class(self):
+        import json
+
+        data = {**MULTI_STATS, "running_models": ["a"]}
+        output = page._execute(TILE.replace("DATA", json.dumps(data)))
+        assert (output["value"], output["valueClass"]) == ("a", "value name")
+        assert output["sub"] == "Serving"
+
+    def test_one_long_running_engine_keeps_long_class(self):
+        import json
+
+        name = "a" * 13
+        data = {**MULTI_STATS, "running_models": [name]}
+        output = page._execute(TILE.replace("DATA", json.dumps(data)))
+        assert (output["value"], output["valueClass"]) == (name, "value name long")
+        assert output["sub"] == "Serving"
 
     def test_multi_mode_without_engines_is_idle(self):
         import json
@@ -354,6 +386,18 @@ class TestStatsPage:
         )
         assert (output["dotHidden"], output["sub"]) == (True, "Idle")
         assert [row[1] for row in output["rows"]] == ["slot"] * 3
+
+    def test_list_rule_shows_every_line_without_clamp(self):
+        from src.stats import STATS_HTML
+
+        style = STATS_HTML.split("<style>", 1)[1].split("</style>", 1)[0]
+        rule = style.split(".tile .value.name.list {", 1)[1].split("}", 1)[0]
+        assert "white-space: pre;" in rule
+        assert "display: block;" in rule
+        assert "line-clamp: none;" in rule
+        assert "-webkit-line-clamp: none;" in rule
+        # The base name rule still clamps to 2 lines for single names.
+        assert "-webkit-line-clamp: 2" in style
 
     def test_single_mode_tile_keeps_its_label(self):
         import json

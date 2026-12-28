@@ -65,6 +65,10 @@ STATS_HTML = (
   .tile .value.name.long {
     font-size: 1.05rem; line-height: 1.3; word-break: break-all;
   }
+  .tile .value.name.list {
+    display: block; -webkit-line-clamp: none; line-clamp: none; white-space: pre;
+    font-size: 0.95rem;
+  }
   .tile .unit {
     margin-left: 0.25rem; color: var(--muted); font-size: 0.8rem;
     font-weight: 500; letter-spacing: 0;
@@ -364,7 +368,9 @@ function isLoaded(data, name) {
 
 function renderTiles(data) {
   const running = runningNames(data);
-  const current = running ? (running.length ? running.join(", ") : null) :
+  // Several engines: one id per line in the tile (see .tile .value.name.list).
+  const multi = running != null && running.length > 1;
+  const current = running ? (running.length ? running.join("\\n") : null) :
     currentName(data);
   const req = obj(data.requests);
   const conc = obj(data.concurrency);
@@ -374,6 +380,7 @@ function renderTiles(data) {
   const model = setText("kpi-model", current == null ? "None" : current);
   if (model) {
     model.className = current == null ? "value name idle" :
+      multi ? "value name long list" :
       (current.length > LONG_NAME ? "value name long" : "value name");
     model.title = current == null ? "" : current;
     const label = model.previousElementSibling;
@@ -382,7 +389,7 @@ function renderTiles(data) {
   const dot = byId("kpi-model-dot");
   if (dot) dot.hidden = current == null;
   const modelSub = setText("kpi-model-sub", current == null ? "Idle" :
-    (running && running.length > 1 ? "Serving · " + running.length + " engines" : "Serving"));
+    (multi ? "Serving · " + running.length + " engines" : "Serving"));
   if (modelSub) modelSub.className = current == null ? "" : "serving";
 
   const genRates = obj(obj(req.rates).generation_tps);

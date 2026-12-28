@@ -107,7 +107,7 @@ With [`--multi-engine`](CONTROL.md#multi-engine-mode), several engines run at on
 - `current_model` is the model id of the only engine when exactly one exists and it is ready; otherwise `null` (none, several, or the only one still loading).
 - `concurrency.active` and `concurrency.peak` count requests over all engines.
 - The global live rate sums the engines' rates (rule under `live` above).
-- Dashboard: the first tile is labelled **Running engines** and lists the running engines, with "Serving · 2 engines" below it when several run. Each running engine's **Live t/s** column shows that engine's own rate.
+- Dashboard: the first tile is labelled **Running engines** and lists the running engines, one id per line, with "Serving · 2 engines" below it when several run. Each running engine's **Live t/s** column shows that engine's own rate.
 
 ### Accurate prompt and generation speed
 
