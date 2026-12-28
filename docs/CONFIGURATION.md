@@ -79,6 +79,39 @@ applies a new value at its next start. The recipes for [Strata](#strata)
 [Splash](#splash) (`stop_grace: 20`), and [Basalt](#basalt) (`stop_grace: 75`)
 set it; each section explains its value.
 
+### Idle timeout per model
+
+Set `idle_timeout` on an entry to give that model its own idle timeout. It
+wins over the shared one (`--idle-timeout`, or the value set on `/control`) in
+both directions; entries without it use the shared one. For example, start with
+`--multi-engine --idle-timeout 0` to keep the main model loaded while an
+occasional one unloads after 15 minutes without traffic:
+
+```yaml
+main-model: "my-model-server --model main --port ${PORT}"
+occasional-model:
+  cmd: "my-model-server --model occasional --port ${PORT}"
+  idle_timeout: 15m
+```
+
+The values are those of `--idle-timeout`: whole seconds, or a whole number with
+`s`, `m`, or `h` (`900`, `900s`, `15m`, `1h`). `0` means never unload when idle,
+even if the shared timeout is on. Other text, fractions, and negative numbers
+are config errors. Write a plain number or a value with a unit: YAML itself
+turns unquoted forms such as `030`, `1:30`, and `1_800` into other integers
+(24, 90, and 1800). For a [variant model](#model-variants), set it inside each
+variant, not next to `variants`.
+
+- In multi-engine mode, a request does not restart an unloaded engine while
+  another engine runs: it gets 409 `engine_not_running`, and you start the
+  engine yourself ([request rules](CONTROL.md#requests-in-multi-engine-mode)).
+- `/control` shows only the shared timeout, not a model's own value. Changing it
+  there does not affect a running model that has its own value, not even
+  its current countdown.
+- A running model keeps the value it started with; a
+  [reload](CONTROL.md#reloading-the-config) applies a new value at its next
+  start.
+
 ### Model variants
 
 A variant entry gives one model name several launch commands. Clients (for
@@ -98,7 +131,7 @@ qwen3.8-27b:
 ```
 
 - Each variant is a command string or a mapping with `cmd` and optional
-  `shutdown_cmd` / `shutdown_timeout` / `stop_grace`, with the same rules as a plain entry.
+  `shutdown_cmd` / `shutdown_timeout` / `stop_grace` / `idle_timeout`, with the same rules as a plain entry.
   Each variant gets its own port and its own [shutdown hook](#optional-shutdown-hooks).
 - Only `variants` and `default` may sit beside each other at the top of the
   entry; `cmd`, `shutdown_cmd`, `shutdown_timeout`, or any other key there is a

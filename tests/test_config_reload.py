@@ -163,6 +163,57 @@ class TestReloadModels:
         assert (swapper.config.models["a"] is old) is not changed
         assert swapper.config.models["a"].stop_grace == after.get("stop_grace")
 
+    @pytest.mark.parametrize(
+        ("before", "after", "changed"),
+        [
+            (None, 0, True),
+            (0, 600, True),
+            ("10m", None, True),
+            ("10m", 600, False),
+        ],
+    )
+    async def test_idle_timeout_changes_count_as_changed(
+        self, tmp_path, fakes, cleanup, before, after, changed
+    ):
+        """P-20261228-04: idle_timeout is part of the launch spec."""
+        def entry(value):
+            extra = {} if value is None else {"idle_timeout": value}
+            return {"a": {"cmd": "serve-a", **extra}}
+
+        path = tmp_path / "config.yaml"
+        write(path, entry(before))
+        swapper = make_swapper(path)
+        cleanup.append(swapper)
+        write(path, entry(after))
+
+        kind, summary = swapper.control_reload_config()
+
+        assert kind == "success"
+        assert summary["changed"] == (["a"] if changed else [])
+        assert swapper.config.models["a"].idle_timeout == after
+
+    async def test_variant_idle_timeout_change_counts_as_changed(
+        self, tmp_path, fakes, cleanup
+    ):
+        """P-20261228-04: only the edited variant is a changed model."""
+        def entry(value):
+            return {"q": {"variants": {
+                "text": "serve-text",
+                "vision": {"cmd": "serve-vision", "idle_timeout": value},
+            }}}
+
+        path = tmp_path / "config.yaml"
+        write(path, entry("10m"))
+        swapper = make_swapper(path)
+        cleanup.append(swapper)
+        write(path, entry("20m"))
+
+        kind, summary = swapper.control_reload_config()
+
+        assert kind == "success"
+        assert summary["changed"] == ["q@vision"]
+        assert swapper.config.models["q@vision"].idle_timeout == 1200
+
     async def test_new_ports_avoid_the_running_process_and_kept_entries(
         self, tmp_path, fakes, cleanup, monkeypatch
     ):
@@ -348,6 +399,36 @@ class TestRunningModel:
         assert swapper._current.stop_grace == 45
         assert await swapper.control_load_model("b") == "success"
         assert swapper._current.stop_grace is None
+
+    async def test_running_model_keeps_its_idle_timeout_until_restarted(
+        self, tmp_path, fakes, cleanup
+    ):
+        """P-20261228-04: a reload leaves the running countdown alone."""
+        path = tmp_path / "config.yaml"
+        write(path, {"a": {"cmd": "serve-a", "idle_timeout": 600}})
+        swapper = make_swapper(path)  # shared timeout 0
+        cleanup.append(swapper)
+        assert await swapper.control_load_model("a") == "success"
+        timer = swapper._idle_task
+        assert timer is not None
+        write(path, {"a": {"cmd": "serve-a", "idle_timeout": 0}})
+
+        kind, summary = swapper.control_reload_config()
+
+        assert kind == "success"
+        assert summary["changed"] == ["a"]
+        assert summary["running_changed"] is True
+        assert swapper._idle_task is timer and not timer.done()
+        # Later requests to the running process still use the old value.
+        swapper._begin_activity()
+        swapper._end_activity()
+        assert swapper._idle_task not in (None, timer)
+        assert swapper._effective_idle_timeout(swapper._slot) == 600
+
+        assert await swapper.control_unload_model() == "success"
+        assert await swapper.control_load_model("a") == "success"
+        assert swapper._current.idle_timeout == 0
+        assert swapper._idle_task is None
 
 
 class TestRefusals:

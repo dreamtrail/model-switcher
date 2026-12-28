@@ -1,9 +1,10 @@
 # Model Switcher Configuration
 # Each key is a model name used in API requests.
 # Each value is a startup command string, or a mapping with cmd and optional
-# shutdown_cmd / shutdown_timeout / stop_grace. Existing string entries remain
-# supported. stop_grace is the wait in seconds between SIGTERM and SIGKILL
-# when the model stops (positive number, default 3).
+# shutdown_cmd / shutdown_timeout / stop_grace / idle_timeout. Existing string
+# entries remain supported. stop_grace is the wait in seconds between SIGTERM
+# and SIGKILL when the model stops (positive number, default 3). idle_timeout
+# is this model's own idle timeout (example near the end).
 # A mapping with "variants" gives one name several launch commands; pick the
 # active one at runtime from /control (see the variants example at the end).
 # Model and variant names must not contain "@".
@@ -112,17 +113,26 @@ my-model: "./start-model.sh --ctx 8192 --threads 4"
 #   shutdown_cmd: "/path/to/stop-my-model --model hooked-model"
 #   shutdown_timeout: 30
 
+# --- Idle timeout per model ---
+# idle_timeout wins over the shared --idle-timeout for this model: whole
+# seconds or 900s / 15m / 1h; 0 = never unload when idle. With
+# --multi-engine --idle-timeout 0, only this model unloads by itself.
+# occasional-model:
+#   cmd: "my-model-server --port ${PORT}"
+#   idle_timeout: 15m
+
 # --- Model variants: one model name, several launch commands ---
 # Clients always send the model name ("qwen3.8-27b"); the switcher runs the
 # active variant. Switch variants on /control or with
 # PUT /api/v1/control/model {"model": "qwen3.8-27b", "variant": "vision"}.
 # Each variant is a command string or a mapping with cmd and optional
-# shutdown_cmd / shutdown_timeout / stop_grace (all per variant). default is
-# optional (first variant if omitted). The choice is kept in memory only: a
-# restart starts on default. Each variant's server must accept the model name,
-# because the request body is forwarded unchanged. Stats show one row per
-# variant (qwen3.8-27b@text, qwen3.8-27b@vision). A name may appear only once,
-# so remove the plain qwen3.8-27b entry above before using this one.
+# shutdown_cmd / shutdown_timeout / stop_grace / idle_timeout (all per
+# variant). default is optional (first variant if omitted). The switcher
+# remembers the choice across restarts; it goes back to default if you change
+# default here or remove the chosen variant. Each variant's server must accept
+# the model name, because the request body is forwarded unchanged. Stats show
+# one row per variant (qwen3.8-27b@text, qwen3.8-27b@vision). A name may appear
+# only once, so remove the plain qwen3.8-27b entry above before using this one.
 # qwen3.8-27b:
 #   default: text
 #   variants:

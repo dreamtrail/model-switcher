@@ -524,6 +524,59 @@ class TestIdleAndShutdown:
             assert ("stop", "a") in stack.events
             assert stack.swapper.control_state()["engines"] == []
 
+    async def test_own_idle_unload_is_a_stop_operation(self, monkeypatch):
+        """P-20261228-04: with the shared timeout off, a slow idle unload of
+        a model with its own value still shows and refuses requests."""
+        async with _stack(monkeypatch, idle_timeout=0) as stack:
+            stack.swapper.config.models["a"].idle_timeout = 0.05
+            stack.stop_gates["a"] = asyncio.Event()
+            assert (await _put_engine(stack.client, "a"))[0] == 200
+            await eventually(
+                lambda: ("stop-enter", "a") in stack.events, timeout=2
+            )
+
+            state = stack.swapper.control_state()
+            assert _engines(state) == {"a": (None, "unloading")}
+            status, body = await asyncio.wait_for(_chat(stack.client, "a"), 2)
+            assert (status, body["error"]["code"]) == (409, "control_busy")
+
+            stack.stop_gates["a"].set()
+            await eventually(
+                lambda: stack.swapper._engine_slot("a") is None, timeout=2
+            )
+
+    async def test_shared_setting_leaves_own_idle_timeouts_alone(
+        self, monkeypatch
+    ):
+        """P-20261228-04: only engines without their own value follow the
+        shared setting; the others keep their running countdown."""
+        async with _stack(monkeypatch, idle_timeout=900) as stack:
+            swapper = stack.swapper
+            swapper.config.models["a"].idle_timeout = 600
+            swapper.config.models["qwen@text"].idle_timeout = 0
+            for name in ("a", "b", "qwen"):
+                assert (await _put_engine(stack.client, name))[0] == 200
+            own, shared, never = (
+                swapper._engine_slot(name) for name in ("a", "b", "qwen")
+            )
+            own_timer, shared_timer = own.idle_task, shared.idle_task
+            assert own_timer is not None and shared_timer is not None
+            assert never.idle_task is None
+
+            for seconds in (1200, 0):
+                response = await stack.client.put(
+                    "/api/v1/control/settings", headers=HEADERS,
+                    json={
+                        "automatic_switch": False, "quick_switch": False,
+                        "idle_timeout_seconds": seconds,
+                    },
+                )
+                assert response.status == 200
+                assert own.idle_task is own_timer and not own_timer.done()
+                assert never.idle_task is None
+                assert shared.idle_task is not shared_timer
+                assert (shared.idle_task is None) is (seconds == 0)
+
     async def test_shutdown_stops_all_engines_in_parallel(self, monkeypatch):
         async with _stack(monkeypatch) as stack:
             await _put_engine(stack.client, "a")

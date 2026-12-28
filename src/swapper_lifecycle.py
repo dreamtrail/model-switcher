@@ -168,13 +168,14 @@ class _SwapperLifecycleMixin:
         """
         slot = self._slot if slot is None else slot
         shutdown_cmd, shutdown_timeout = mc.shutdown_cmd, mc.shutdown_timeout
-        stop_grace = mc.stop_grace
+        stop_grace, idle_timeout = mc.stop_grace, mc.idle_timeout
 
         async def spawn() -> ProcessHandle:
             handle = await self._start_process(model_name, cmd, port)
             handle.shutdown_cmd = shutdown_cmd
             handle.shutdown_timeout = shutdown_timeout
             handle.stop_grace = stop_grace
+            handle.idle_timeout = idle_timeout
             return handle
 
         task = asyncio.create_task(spawn(), name=f"start-{model_name}")
@@ -476,10 +477,22 @@ class _SwapperLifecycleMixin:
 
         return handle
 
+    @staticmethod
+    def _own_idle_timeout(slot: EngineSlot) -> float | None:
+        """Idle timeout the slot's process was started with, if any."""
+        return None if slot.process is None else slot.process.idle_timeout
+
+    def _effective_idle_timeout(self, slot: EngineSlot) -> float:
+        """The running model's own idle timeout, else the shared one."""
+        own = self._own_idle_timeout(slot)
+        return self.idle_timeout if own is None else own
+
     def _schedule_idle_timer(self, slot: EngineSlot | None = None) -> None:
         """Arm idle unload when enabled and no model requests are active."""
         slot = self._slot if slot is None else slot
-        if self.idle_timeout <= 0 or slot.active_requests > 0:
+        if self._effective_idle_timeout(slot) <= 0:
+            return
+        if slot.active_requests > 0:
             return
         if slot.stop_only_operation is not None or self._swapping:
             return
@@ -529,7 +542,7 @@ class _SwapperLifecycleMixin:
         current_task = asyncio.current_task()
         slot = self._slot if slot is None else slot
         try:
-            await asyncio.sleep(self.idle_timeout)
+            await asyncio.sleep(self._effective_idle_timeout(slot))
             slot.idle_timer_expired = True
             async with self._slot_lock(slot):
                 if generation != slot.idle_generation:
@@ -556,7 +569,7 @@ class _SwapperLifecycleMixin:
                 # A zero timeout cannot schedule this coroutine in normal
                 # operation; retaining the legacy direct-helper behavior for
                 # that impossible timer state keeps shutdown recovery usable.
-                owns_stop_only = self.idle_timeout > 0
+                owns_stop_only = self._effective_idle_timeout(slot) > 0
                 if owns_stop_only:
                     slot.stop_only_operation = "idle"
                 try:
@@ -599,6 +612,8 @@ class _SwapperLifecycleMixin:
             return "success"
 
         for slot in self._slots:
+            if self._own_idle_timeout(slot) is not None:
+                continue  # the shared timeout does not apply to this model
             slot.idle_generation += 1
             idle_cleanup_committed = slot.stop_only_operation == "idle"
             self._cancel_idle_timer(

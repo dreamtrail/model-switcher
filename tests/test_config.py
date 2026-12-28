@@ -350,16 +350,22 @@ class TestReloadSupport:
             "b": {"cmd": "serve-b", "shutdown_cmd": "stop-b",
                   "shutdown_timeout": 5},
             "g": {"cmd": "serve-g", "stop_grace": 20},
+            "i": {"cmd": "serve-i", "idle_timeout": "15m"},
             "q": {"variants": {"t": "serve-t"}},
         })
         config = load_config(path)
         assert config.models["a"].spec == (
-            "serve --port ${PORT}", None, 30, None, None
+            "serve --port ${PORT}", None, 30, None, None, None
         )
         assert "${PORT}" not in config.models["a"].cmd
-        assert config.models["b"].spec == ("serve-b", "stop-b", 5, None, None)
-        assert config.models["g"].spec == ("serve-g", None, 30, None, 20)
-        assert config.models["q@t"].spec == ("serve-t", None, 30, None, None)
+        assert config.models["b"].spec == (
+            "serve-b", "stop-b", 5, None, None, None
+        )
+        assert config.models["g"].spec == ("serve-g", None, 30, None, 20, None)
+        assert config.models["i"].spec == ("serve-i", None, 30, None, None, 900)
+        assert config.models["q@t"].spec == (
+            "serve-t", None, 30, None, None, None
+        )
         # Code-built entries have no spec; spec does not affect equality.
         assert ModelConfig("a", "x", 1).spec is None
         assert ModelConfig("a", "x", 1) == ModelConfig("a", "x", 1, spec=(1,))
@@ -481,5 +487,74 @@ class TestStopGrace:
             }))
         assert str(caught.value) == (
             "Model 'q' cannot set 'stop_grace' next to 'variants'; "
+            "set it inside each variant"
+        )
+
+
+# ---------------------------------------------------------------------------
+# P-20261228-04: per-model idle_timeout (0 = never unload)
+# ---------------------------------------------------------------------------
+
+
+class TestIdleTimeout:
+    def test_unset_means_the_shared_timeout(self, tmp_config):
+        config = load_config(tmp_config({
+            "a": "x", "b": {"cmd": "y"}, "q": {"variants": {"t": "z"}},
+        }))
+        for mc in config.models.values():
+            assert mc.idle_timeout is None
+        assert ModelConfig("a", "x", 1).idle_timeout is None
+
+    @pytest.mark.parametrize(
+        ("text", "seconds"),
+        [("0", 0), ("900", 900), ("900s", 900), ("15m", 900), ("1h", 3600),
+         ("'900'", 900), ("'0'", 0), ("0m", 0)],
+    )
+    def test_valid_values_as_written_in_yaml(self, tmp_path, text, seconds):
+        path = tmp_path / "config.yaml"
+        path.write_text(f"a:\n  cmd: x\n  idle_timeout: {text}\n")
+        value = load_config(path).models["a"].idle_timeout
+        assert value == seconds and type(value) is int
+
+    def test_is_set_per_variant(self, tmp_config):
+        config = load_config(tmp_config({
+            "q": {"variants": {
+                "fast": "x",
+                "slow": {"cmd": "y", "idle_timeout": "30m"},
+            }},
+        }))
+        assert config.models["q@fast"].idle_timeout is None
+        assert config.models["q@slow"].idle_timeout == 1800
+
+    @pytest.mark.parametrize(
+        "value",
+        [-1, 0.0, 1.5, float("inf"), float("nan"), True, False, None, "",
+         "-1", "1.5h", "1h30m", "10d", "m", " 15m", "15M", "never", [20],
+         {"s": 20}, 10**400, "9" * 400, "9" * 5000],
+    )
+    def test_invalid_values_are_rejected(self, tmp_config, value):
+        with pytest.raises(ValueError) as caught:
+            load_config(tmp_config({"a": {"cmd": "x", "idle_timeout": value}}))
+        assert str(caught.value) == (
+            "Model 'a' has an invalid idle_timeout: use whole seconds or a "
+            "duration such as 900s, 15m, or 1h (0 = never unload)"
+        )
+
+    def test_invalid_variant_value_names_the_variant(self, tmp_config):
+        with pytest.raises(ValueError) as caught:
+            load_config(tmp_config({
+                "q": {"variants": {"t": {"cmd": "x", "idle_timeout": -5}}},
+            }))
+        assert str(caught.value).startswith(
+            "Model 'q' variant 't' has an invalid idle_timeout"
+        )
+
+    def test_not_allowed_next_to_variants(self, tmp_config):
+        with pytest.raises(ValueError) as caught:
+            load_config(tmp_config({
+                "q": {"variants": {"t": "x"}, "idle_timeout": 20},
+            }))
+        assert str(caught.value) == (
+            "Model 'q' cannot set 'idle_timeout' next to 'variants'; "
             "set it inside each variant"
         )

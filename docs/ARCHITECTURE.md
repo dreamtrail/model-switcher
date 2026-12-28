@@ -22,7 +22,7 @@ By default, the switcher unloads the active model after **30 minutes** without p
 ./run.sh --config config.yaml --idle-timeout 0    # disable idle unload
 ```
 
-Accepted durations are bare seconds or integer `s`/`m`/`h` suffixes, such as `900`, `900s`, `15m`, or `1h`. The idle timer starts after the last in-flight upstream request finishes; local model-list endpoints (`GET /v1/models`, `GET /models`) do not keep a model loaded.
+Accepted durations are bare seconds or integer `s`/`m`/`h` suffixes, such as `900`, `900s`, `15m`, or `1h`. The idle timer starts after the last in-flight upstream request finishes; local model-list endpoints (`GET /v1/models`, `GET /models`) do not keep a model loaded. To give one model a different timeout, or keep it loaded, set [`idle_timeout`](CONFIGURATION.md#idle-timeout-per-model) on its config entry.
 
 ## Output
 

@@ -6,7 +6,6 @@ import argparse
 import asyncio
 import logging
 import math
-import re
 import signal
 import sys
 from pathlib import Path
@@ -17,6 +16,7 @@ from aiohttp import web
 from src import __version__
 from src.color_formatter import ColorFormatter
 from src.config import load_config
+from src.duration import parse_duration as parse_duration_text
 from src.swapper import Swapper
 from src.variant_state import VariantStateStore, state_path
 
@@ -25,23 +25,15 @@ logger = logging.getLogger(__name__)
 SERVER_SHUTDOWN_TIMEOUT = 2.0
 
 
-_DURATION_RE = re.compile(r"^([0-9]+)([smh]?)$")
-_DURATION_MULTIPLIERS = {"": 1, "s": 1, "m": 60, "h": 3600}
-
-
 def parse_duration(value: str) -> int:
     """Parse a CLI duration into seconds.
 
     Accepts bare integer seconds or integer s/m/h suffixes.
     """
-    match = _DURATION_RE.fullmatch(value)
-    if not match:
-        raise argparse.ArgumentTypeError(
-            "duration must be a non-negative integer with optional "
-            "s, m, or h suffix"
-        )
-    amount, unit = match.groups()
-    return int(amount) * _DURATION_MULTIPLIERS[unit]
+    try:
+        return parse_duration_text(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from None
 
 
 def parse_non_negative_seconds(value: str) -> float:
@@ -190,7 +182,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         type=parse_duration,
         default=parse_duration("30m"),
         metavar="DURATION",
-        help="Unload idle model after duration (default: 30m; 0 disables)",
+        help=(
+            "Unload idle model after duration (default: 30m; 0 disables); "
+            "a model's own idle_timeout in the config file wins"
+        ),
     )
 
     timeouts = parser.add_argument_group("timeouts and connections")

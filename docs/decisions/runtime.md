@@ -264,3 +264,13 @@ User asked on 2026-12-20 to let several model servers run at the same time and c
 
 ### Verification Trade-off
 - **Fake model servers, real processes** — real-process E2E tests (`tests/test_multi_engine_e2e.py`) start fake HTTP servers through the real config loader, process start/stop, health checks, proxy, and control API; unit tests cover each rule. The panel and stats page were checked in a real browser against fake engines, and single-mode output was compared with the previous commit (same JSON keys, log lines, and rendered pages). No real model servers or GPUs were used.
+
+## P-20261228-04 — Per-model idle timeout
+
+User asked on 2026-12-28 for a way to keep a main engine loaded while an occasional one unloads by itself. User-facing rules: [Idle timeout per model](../CONFIGURATION.md#idle-timeout-per-model).
+
+- **A config key, no panel or API setting** — `idle_timeout` sits on the entry (or inside a variant) like `stop_grace`. The control state and `/control` still show only the shared timeout.
+- **The model's value wins in both directions** — 15m with a shared 0 unloads; 0 with a shared 30m never unloads. Changing the shared timeout skips engines with their own value, so their countdown is not restarted.
+- **Carried on the process handle** — copied at spawn like `stop_grace`, so a reload does not change a running model. It is part of the reload spec in seconds, so rewriting `15m` as `900` does not count as a change.
+- **One duration parser** — `src/duration.py` serves both `--idle-timeout` and the config, so both accept the same forms.
+- **Real processes in tests** — `tests/test_idle_timeout_per_model_e2e.py` runs fake HTTP servers with 1 s timeouts in both modes; parsing, reload, and the settings change have unit tests.

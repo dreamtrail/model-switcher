@@ -11,6 +11,7 @@ from pathlib import Path
 
 import yaml
 
+from src.duration import parse_duration
 from src.port_rewrite import script_fingerprint
 
 
@@ -26,10 +27,14 @@ class ModelConfig:
     # Seconds between SIGTERM and SIGKILL on stop; None means the process
     # manager's GRACE_PERIOD (3 s).
     stop_grace: float | None = None
+    # Idle seconds before this model unloads (0 = never); None means the
+    # shared idle timeout (--idle-timeout or the runtime setting).
+    idle_timeout: int | None = None
     # Raw launch spec from the file (cmd before port rewriting, hook,
     # hook timeout, hash of the script file in script mode or None, stop
-    # grace). A config reload compares it to spot changed entries; None
-    # means unknown (built in code), which always counts as changed.
+    # grace, idle timeout). A config reload compares it to spot changed
+    # entries; None means unknown (built in code), which always counts as
+    # changed.
     spec: tuple | None = field(default=None, repr=False, compare=False)
     # True when the loader already put the port in place of ${PORT} in
     # ``cmd``; the startup rewrite then leaves a direct command alone, so
@@ -199,15 +204,16 @@ def load_config(path: str | Path) -> Config:
                 f"Model '{name}' value must be a string or mapping with 'cmd', "
                 f"got {type(value).__name__}"
             )
-        cmd, shutdown_cmd, shutdown_timeout, stop_grace = _parse_launch(
-            f"Model '{name}'", value
+        cmd, shutdown_cmd, shutdown_timeout, stop_grace, idle_timeout = (
+            _parse_launch(f"Model '{name}'", value)
         )
         models[name] = ModelConfig(
             name=name, cmd=cmd, shutdown_cmd=shutdown_cmd,
             shutdown_timeout=shutdown_timeout, stop_grace=stop_grace,
+            idle_timeout=idle_timeout,
             spec=(
                 cmd, shutdown_cmd, shutdown_timeout,
-                script_fingerprint(cmd), stop_grace,
+                script_fingerprint(cmd), stop_grace, idle_timeout,
             ),
         )
 
@@ -218,7 +224,9 @@ def load_config(path: str | Path) -> Config:
     return Config(models=models, variants=variants)
 
 
-_LAUNCH_KEYS = ("cmd", "shutdown_cmd", "shutdown_timeout", "stop_grace")
+_LAUNCH_KEYS = (
+    "cmd", "shutdown_cmd", "shutdown_timeout", "stop_grace", "idle_timeout",
+)
 _GROUP_KEYS = ("variants", "default")
 
 
@@ -235,9 +243,26 @@ def _is_positive_finite(value: object) -> bool:
         return False
 
 
+def _parse_idle_timeout(label: str, value: object) -> int:
+    """Validate an ``idle_timeout`` value; return it in seconds."""
+    try:
+        if isinstance(value, bool) or not isinstance(value, (int, str)):
+            raise ValueError
+        seconds = parse_duration(value) if isinstance(value, str) else value
+        if seconds < 0:
+            raise ValueError
+        float(seconds)  # the timer needs a float; huge integers overflow
+    except (ValueError, OverflowError):
+        raise ValueError(
+            f"{label} has an invalid idle_timeout: use whole seconds or a "
+            "duration such as 900s, 15m, or 1h (0 = never unload)"
+        ) from None
+    return seconds
+
+
 def _parse_launch(
     label: str, value: str | dict
-) -> tuple[str, str | None, float, float | None]:
+) -> tuple[str, str | None, float, float | None, int | None]:
     """Validate one launch spec (string or mapping); return its parts."""
     cmd = value if isinstance(value, str) else value.get("cmd", "")
     # A blank ``cmd:`` (None) stays an "empty command" error, as before.
@@ -251,6 +276,7 @@ def _parse_launch(
     shutdown_cmd = None
     shutdown_timeout = 30
     stop_grace = None
+    idle_timeout = None
     if isinstance(value, dict):
         if "shutdown_cmd" in value:
             shutdown_cmd = value["shutdown_cmd"]
@@ -279,7 +305,9 @@ def _parse_launch(
                     f"{label} has an invalid stop_grace: "
                     "use a positive number of seconds"
                 )
-    return cmd, shutdown_cmd, shutdown_timeout, stop_grace
+        if "idle_timeout" in value:
+            idle_timeout = _parse_idle_timeout(label, value["idle_timeout"])
+    return cmd, shutdown_cmd, shutdown_timeout, stop_grace, idle_timeout
 
 
 def _parse_variant_entry(
@@ -327,16 +355,17 @@ def _parse_variant_entry(
             for key in spec:
                 if key not in _LAUNCH_KEYS:
                     raise ValueError(f"{vlabel} has unknown key '{key}'")
-        cmd, shutdown_cmd, shutdown_timeout, stop_grace = _parse_launch(
-            vlabel, spec
+        cmd, shutdown_cmd, shutdown_timeout, stop_grace, idle_timeout = (
+            _parse_launch(vlabel, spec)
         )
         model_id = variant_id(name, variant)
         models[model_id] = ModelConfig(
             name=model_id, cmd=cmd, shutdown_cmd=shutdown_cmd,
             shutdown_timeout=shutdown_timeout, stop_grace=stop_grace,
+            idle_timeout=idle_timeout,
             spec=(
                 cmd, shutdown_cmd, shutdown_timeout,
-                script_fingerprint(cmd), stop_grace,
+                script_fingerprint(cmd), stop_grace, idle_timeout,
             ),
         )
         names.append(variant)

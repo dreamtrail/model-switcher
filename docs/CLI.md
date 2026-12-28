@@ -10,7 +10,7 @@ Every command-line flag with its default, stream timeouts and keepalives, upstre
 | `--host` | `127.0.0.1` | Bind address |
 | `--port` | `8080` | Listen port |
 | `--timeout` | `60` | For positive values: total swap/non-stream timeout and stream connection/read-inactivity timeout (seconds); streams have no total lifetime limit |
-| `--idle-timeout` | `30m` | Unload idle model after duration (`900`, `900s`, `15m`, `1h`; `0` disables); in multi-engine mode each engine has its own timer |
+| `--idle-timeout` | `30m` | Unload idle model after duration (`900`, `900s`, `15m`, `1h`; `0` disables); in multi-engine mode each engine has its own timer. A model's [own `idle_timeout`](CONFIGURATION.md#idle-timeout-per-model) in the config wins |
 | `--automatic-switch` | off | Let a request for another model replace the running model; when off, a request still loads its model if none is running ([details](CONTROL.md#automatic-switching)) |
 | `--quick-switch` | off | Let a newer different-model request supersede a model that is still loading |
 | `--multi-engine` | off | Run several models at once, one engine per model, started and stopped on `/control` or with the control API; a request starts its model only while no engine runs ([details](CONTROL.md#multi-engine-mode)). Combined with `--automatic-switch` or `--quick-switch` it is a usage error (exit code 2) |

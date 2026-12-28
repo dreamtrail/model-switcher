@@ -42,3 +42,4 @@ Complete decision records, grouped by topic. Records remain in their original re
 - [P-20261116-03 / P-20261116-06 — Prompt tok, PP %, loaded dot, 84rem /stats](decisions/stats.md#p-20261116-03--p-20261116-06--prompt-tok-pp--loaded-dot-84rem-stats)
 - [P-20261219-01 — Basalt Compatibility](decisions/runtime.md#p-20261219-01--basalt-compatibility)
 - [P-20261220-02 — Multi-engine mode](decisions/runtime.md#p-20261220-02--multi-engine-mode)
+- [P-20261228-04 — Per-model idle timeout](decisions/runtime.md#p-20261228-04--per-model-idle-timeout)

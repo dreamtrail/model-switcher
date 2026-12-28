@@ -98,6 +98,8 @@ class ProcessHandle:
     shutdown_timeout: float = 30
     # Seconds between SIGTERM and SIGKILL; None means GRACE_PERIOD.
     stop_grace: float | None = None
+    # Idle seconds before unload (0 = never); None means the shared timeout.
+    idle_timeout: float | None = None
     hook_succeeded: bool = False
     hook_process: ProcessHandle | None = field(default=None, repr=False)
     hook_exit_ok: bool = False
