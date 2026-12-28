@@ -271,8 +271,12 @@ def _extract_usage(body: bytes | None, outcome: Outcome) -> None:
         return
     try:
         data = json.loads(body)
-    except (json.JSONDecodeError, UnicodeDecodeError, TypeError):
+    except (
+        json.JSONDecodeError, UnicodeDecodeError, TypeError, RecursionError,
+    ):
         # UnicodeDecodeError: a non-UTF-8 (e.g. binary) body.
+        # RecursionError: JSON nested deeper than the parser allows. The
+        # reply must still reach the client unchanged, so it is not an error.
         return
     _apply_usage_dict(data, outcome)
     _apply_server_timing(data, outcome)
@@ -355,8 +359,12 @@ def _process_sse_line(line: bytes, outcome: Outcome) -> None:
         return
     try:
         event = json.loads(payload)
-    except (json.JSONDecodeError, UnicodeDecodeError, TypeError):
+    except (
+        json.JSONDecodeError, UnicodeDecodeError, TypeError, RecursionError,
+    ):
         # UnicodeDecodeError: a non-UTF-8 data line.
+        # RecursionError: a data line nested deeper than the parser allows.
+        # The line is still forwarded; only its token fields are skipped.
         return
     if not isinstance(event, dict):
         return
