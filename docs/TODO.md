@@ -2,9 +2,12 @@
 
 ## NEXT
 
+- [P-20270101-02] Hygiene(refactor): split docs/CONFIGURATION.md (562 lines, 57.7 KB), for example by moving the backend recipes to their own page; repair links and the docs checks in tests/test_*_compat.py
+
 ## DISCOVERED
 
 - [P-20270101-01] An engine that exits while loading is not noticed: src/health.py wait_for_ready only polls /health, so the client waits the whole `--timeout` and gets 504 instead of a quick error; affects every backend (found by P-20261231-01)
+- [P-20270101-03] Sushi docs minors (docs/CONFIGURATION.md § Sushi): not stated that `/v1/responses/compact` and `/v1/responses/{id}` refuse browser pages (403), nor how to find Sushi's port for direct use (log line `Starting ... on port N`) (see `artifacts/P-20261231-01/plan.md` § Repair 2)
 - [P-20261228-06] Huge but parseable numbers in a model server's usage/timings break the statistics math: a good reply becomes HTTP 500 (src/stats_records.py:183) and the stats snapshot can raise (notes: artifacts/P-20261228-06/notes.md)
 - [P-20261228-07] JSON handling minors: `/health` with an odd charset raises LookupError (src/health.py:19); `1e999` in a streaming request is forwarded as `Infinity`; RecursionError gaps on older Python (notes: artifacts/P-20261228-07/notes.md)
 - [P-20261220-13] CLI has no `--verbose`/`--quiet`; logging is fixed at INFO (src/cli.py); found by P-20260612-04 (see `artifacts/P-20260612-04/plan.md` § Inspect)
