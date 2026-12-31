@@ -28,7 +28,13 @@ logger = logging.getLogger(__name__)
 # 2026-11-14). SGLang's sglang:generation_tokens_total and llama.cpp's
 # llamacpp:tokens_predicted_total only grow when a request finishes, so
 # they would read 0 then spike; those backends keep the chunk estimate.
+# Sushi exposes both names below, but its vllm-named counter only grows when
+# a request succeeds, so its own name must come first. That one is typed
+# gauge, yet it is a running total: it grows once per decode tick, for
+# finished and running requests alike, and never falls (read in the v2.0.0
+# source, not measured). vLLM does not expose the sushi name.
 ENGINE_TOKEN_COUNTERS = (
+    "sushi:generation_tokens_live",
     "vllm:generation_tokens_total",
 )
 

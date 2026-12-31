@@ -80,6 +80,35 @@ class TestParsing:
                              server)
         assert (server.prompt_n, server.prompt_ms) == (9, 7.0)
 
+    @pytest.mark.parametrize(("prompt_n", "cached_n", "new"), [
+        (300, 256, 44), (300, 0, 300), (300, 300, 0), (300, 301, 0),
+    ])
+    def test_sushi_cached_n_is_taken_out_of_prompt_n(
+        self, prompt_n, cached_n, new,
+    ):
+        # Sushi v2.0.0 (P-20261231-01): prompt_n is the whole prompt.
+        server = _server(timings={
+            "prompt_n": prompt_n, "cached_n": cached_n, "prompt_ms": 88.0,
+        })
+        assert server == ServerPrefill(
+            prompt_n=new, prompt_ms=88.0, cache_n=cached_n,
+        )
+
+    @pytest.mark.parametrize("bad", [None, True, -1, 2.5, "256", [256]])
+    def test_invalid_cached_n_changes_nothing(self, bad):
+        timings = {"prompt_n": 16, "prompt_ms": 32.0, "cache_n": 236}
+        assert _server(timings={**timings, "cached_n": bad}) == (
+            _server(timings=timings)
+        ) == ServerPrefill(prompt_n=16, prompt_ms=32.0, cache_n=236)
+
+    def test_cached_n_applies_only_to_its_own_event(self):
+        server = _server(timings={
+            "prompt_n": 300, "cached_n": 256, "prompt_ms": 88.0,
+        })
+        apply_server_prefill(
+            {"timings": {"prompt_n": 50, "prompt_ms": 10.0}}, server)
+        assert (server.prompt_n, server.prompt_ms) == (50, 10.0)
+
     def test_sse_and_non_stream_bodies_populate_outcome(self):
         outcome = Outcome()
         _process_sse_line(

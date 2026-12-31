@@ -72,6 +72,40 @@ _BASALT_PREFIX = "[server] "
 _BASALT_LABEL_RE = re.compile(r"(?P<label>error|warning)(?::| {2,})")
 _BASALT_LABEL_LEVELS = {"error": logging.ERROR, "warning": logging.WARNING}
 
+# Sushi (beamivalice/sushi v2.0.0, src/*.zig) prints lines with no level
+# field and no common prefix. These are the exact texts of some of its
+# log.err / log.warn calls, checked against its log.info texts. They apply
+# only to lines no rule above or below matches; unlisted lines stay info.
+# A bare "  -> <ErrorName>" counts only when the name is a compound one such
+# as OutOfMemory: one plain word ("  -> Done") could be ordinary text, so
+# single-word error names stay info.
+_SUSHI_ERROR_RE = re.compile(
+    r"\[scheduler\] (?:model load failed: "
+    r"|(?:batched )?decode aborted: MLX failure "
+    r"|finish suppressed: the last forward failed \()"
+    r"|\[registry\] load failed for model id="
+    r"|\[load\] .+ is not loaded: "
+    r"|\[load\] .+: unsupported model format\. Serve a safetensors checkpoint"
+    r"|cannot read the model at .+: "
+    r"|failed to load tokenizer from .+ \(incomplete download\? `sushi pull`"
+    r"|--alias '.*': conflicts with another discovered model of the same id$"
+    r"|\[slot\] request \d+ failed \(\w+\): "
+    r"|  -> (?:streaming )?error: \S"
+    r"|  -> (?=\w*[a-z])[A-Z][A-Za-z0-9]*[A-Z][A-Za-z0-9]*$"  # compound name
+    r"|\[(?:scheduler|batched|mtp|hosted)\](?: a [a-z' -]+)?"
+    r" decode tick failed: \w"
+    r"|Refusing to load \S.*: \S"
+    r"|(?:poll|accept) error: (?:error\.)?\w+(?: \(no census: \w+\))?$"
+    r"|(?:conn thread args alloc|spawn conn thread) failed: (?:error\.)?\w+$"
+)
+_SUSHI_WARNING_RE = re.compile(
+    r"\[http\] (?:413: |431: |connection cap reached \(\d+\): "
+    r"|a connection's writes stay unbounded: )"
+    r"|[A-Z]+ /\S* -> (?:4\d\d|500) \("  # "<METHOD> <path> -> 400 (why)"
+    r"|  -> 500 \(.+\) while resolving model$"
+    r"|shutdown: \d+ connection thread\(s\) and .+ still active after \d+ms"
+)
+
 _UPSTREAM_LEVEL_RE = re.compile(
     r"^\s*(?:"
     r"(?:\d+\.)+\d+\s+"  # llama.cpp: dotted timestamp (13.31.779.183)
@@ -156,7 +190,7 @@ def _upstream_log_level(text: str) -> int:
         or _UPSTREAM_LEVEL_RE.search(text)
     )
     if not match:
-        return logging.INFO
+        return _sushi_log_level(text)
 
     marker = match.group("level").upper()
     if marker in {"W", "WARN", "WARNING"}:
@@ -189,6 +223,15 @@ def _basalt_log_level(message: str) -> int:
     label = _BASALT_LABEL_RE.match(message)
     if label:
         return _BASALT_LABEL_LEVELS[label.group("label")]
+    return logging.INFO
+
+
+def _sushi_log_level(text: str) -> int:
+    """Level for a known Sushi error or warning line, else info."""
+    if _SUSHI_ERROR_RE.match(text):
+        return logging.ERROR
+    if _SUSHI_WARNING_RE.match(text):
+        return logging.WARNING
     return logging.INFO
 
 

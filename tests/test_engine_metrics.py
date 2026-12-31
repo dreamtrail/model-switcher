@@ -33,10 +33,34 @@ vllm:generation_tokens_created{engine="0",model_name="qwen"} 1.7e+09
 class TestParser:
     def test_table_lists_only_live_counters(self):
         # SGLang and llama.cpp counters only grow when a request finishes.
-        assert ENGINE_TOKEN_COUNTERS == ("vllm:generation_tokens_total",)
+        # Sushi's own name comes first: its vllm-named one does the same.
+        assert ENGINE_TOKEN_COUNTERS == (
+            "sushi:generation_tokens_live", "vllm:generation_tokens_total",
+        )
 
     def test_vllm_counter_summed_over_label_sets(self):
         assert parse_generated_tokens(VLLM_SAMPLE) == 2429807.0 + 100.0
+
+    @pytest.mark.parametrize("live_first", [True, False])
+    def test_sushi_live_gauge_wins_over_its_vllm_counter(self, live_first):
+        # Sushi v2.0.0 (P-20261231-01) writes both, without labels.
+        live = (
+            "# TYPE sushi:generation_tokens_live gauge\n"
+            "sushi:generation_tokens_live 137\n\n"
+        )
+        completed = (
+            "# TYPE vllm:generation_tokens_total counter\n"
+            "vllm:generation_tokens_total 100\n\n"
+        )
+        text = live + completed if live_first else completed + live
+        assert parse_generated_tokens(text) == 137.0
+
+    def test_other_sushi_metrics_do_not_replace_the_vllm_counter(self):
+        text = (
+            "sushi:generation_tokens_unfinished_total 9\n"
+            "sushi:prefill_tokens_live 512\n" + VLLM_SAMPLE
+        )
+        assert parse_generated_tokens(text) == 2429807.0 + 100.0
 
     def test_unlabelled_sample_with_timestamp(self):
         text = "vllm:generation_tokens_total 42 1700000000000\n"

@@ -42,7 +42,7 @@ Upstream model logs are shown as the server emitted them, without repeated model
 
 NInfer's `[YYYY-MM-DD HH:MM:SS.mmm] [info|warning|error] ninfer-serve: ...` lines retain their complete upstream text. Their outer bracketed level controls switcher formatting, so an NInfer request line marked `[info]` remains normal output even if its message contains `error` or `rejected`.
 
-Backends that print plain lines without a level field get their own rules, described in their sections: [TabbyAPI](CONFIGURATION.md#tabbyapi), [Strata](CONFIGURATION.md#strata), [TensorFold](CONFIGURATION.md#tensorfold), [Splash](CONFIGURATION.md#splash), and [Basalt](CONFIGURATION.md#basalt).
+Backends that print plain lines without a level field get their own rules, described in their sections: [TabbyAPI](CONFIGURATION.md#tabbyapi), [Strata](CONFIGURATION.md#strata), [TensorFold](CONFIGURATION.md#tensorfold), [Splash](CONFIGURATION.md#splash), [Basalt](CONFIGURATION.md#basalt), and [Sushi](CONFIGURATION.md#sushi).
 
 Colors auto-disable when output is piped or `NO_COLOR` is set.
 

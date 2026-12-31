@@ -274,3 +274,26 @@ User asked on 2026-12-28 for a way to keep a main engine loaded while an occasio
 - **Carried on the process handle** — copied at spawn like `stop_grace`, so a reload does not change a running model. It is part of the reload spec in seconds, so rewriting `15m` as `900` does not count as a change.
 - **One duration parser** — `src/duration.py` serves both `--idle-timeout` and the config, so both accept the same forms.
 - **Real processes in tests** — `tests/test_idle_timeout_per_model_e2e.py` runs fake HTTP servers with 1 s timeouts in both modes; parsing, reload, and the settings change have unit tests.
+
+## P-20261231-01 — Sushi Compatibility
+
+User asked for Sushi support on 2026-12-31 and waived sign-off on the plan. User-facing recipe and limits: [Sushi](../CONFIGURATION.md#sushi).
+
+### Backend Integration
+- **Reuse the generic foreground-command contract** — Sushi (beamivalice/sushi) at release `v2.0.0` (tag commit `c9c2d70`) runs `sushi serve --model DIR` in the foreground, binds `127.0.0.1`, takes `--port`, and answers `/health` with 503 until the model is loaded. No adapter, dependency, health change, or proxy change is added. It runs only on Apple silicon, so it was not run here.
+- **`--alias <config key>` is required** — Sushi answers 404 for a name it does not know, and an alias replaces the pack's own name.
+- **`--log-file off`** — Sushi names its log file after the port, and the switcher assigns a new port at each start.
+
+### Prompt, Generation, and Live Speed
+- **`timings.cached_n` marks a whole-prompt `prompt_n`** — a valid `cached_n` in the same event switches the count of new tokens to `prompt_n − cached_n` ([why](../STATISTICS.md#accurate-prompt-and-generation-speed)); no backend name is checked, and `timings` without that key are read as before. `cached_n` also fills the slot of `cache_n`.
+- **`sushi:generation_tokens_live` before `vllm:generation_tokens_total`** — Sushi exposes both, but the vLLM-named counter grows only when a request succeeds, so the live rate would read 0 and then spike. The Sushi one is typed gauge but is a running total that grows once per decode tick and never falls. vLLM has no metric of that name, so its behavior is unchanged.
+- **Unknown** — whether `predicted_ms` leaves out the first token.
+
+### Logs
+- **A fixed list of texts instead of a prefix rule** — Sushi prints no level tag and no common prefix. The rules copy texts from `log.err` and `log.warn` calls a proxy user would meet, and were checked against the literal `log.info` texts in the saved sources. They run only on lines that no other rule matches. Unlisted lines stay info: a missed warning is better than a normal line shown as an error. A new Sushi release may change the texts.
+
+### Stop Grace
+- **Recipe value `stop_grace: 60`** — Sushi waits up to 35 s for connections after SIGTERM, then tears down its scheduler (joins the inference thread, unloads the model) with no time limit. The other 25 s are a judgement, not a measurement.
+
+### Verification Trade-off
+- **Use a deterministic loopback fake pinned to `v2.0.0`** — a stdlib fake installed as `sushi` on `PATH` and launched through the unmodified `config.example.yaml` recipe covers readiness, JSON and SSE, partly and fully cached prompts, the live counter, log levels, a failed load, SIGTERM during a load, and a stop slower than the default wait (killed without `stop_grace`). Load time, stop time, and real speeds are not verified; [CONFIGURATION](../CONFIGURATION.md#sushi) documents a manual check.

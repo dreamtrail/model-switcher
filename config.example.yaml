@@ -81,6 +81,18 @@ qwen4-35b-basalt:
   cmd: "basalt serve /path/to/models/Qwen4-35B-A3B-NVFP4.basalt --alias qwen4-35b-basalt --port ${PORT}"
   stop_grace: 75
 
+# --- Sushi: sushi serve (Apple silicon M1 or newer, macOS 26.2+ only) ---
+# --alias must equal the config key: Sushi answers 404 for any other name,
+# even the pack's own. --log-file off: Sushi would otherwise write one log
+# file per port, and the port here changes at each start. /health is 503
+# until the model is loaded; raise --timeout for slow loads. Use the full
+# path to sushi (for example /opt/homebrew/bin/sushi) if it is not on PATH.
+# stop_grace: after SIGTERM Sushi waits up to 35 s for open connections,
+# then unloads the model with no time limit (default wait is 3 s).
+qwen4-35b-sushi:
+  cmd: "sushi serve --model /path/to/Qwen4-35B-A3B-Sushi-STQ-2.25bpw --alias qwen4-35b-sushi --port ${PORT} --log-file off"
+  stop_grace: 60
+
 # --- Mode 2: Natural command (port flag replaced) ---
 # Switcher auto-assigns a free port and replaces --port 8000 with it.
 mistral-7b: "llama-server --model /path/to/mistral-7b.gguf --port 8000 --ctx-size 4096"

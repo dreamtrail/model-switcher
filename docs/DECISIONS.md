@@ -43,3 +43,4 @@ Complete decision records, grouped by topic. Records remain in their original re
 - [P-20261219-01 — Basalt Compatibility](decisions/runtime.md#p-20261219-01--basalt-compatibility)
 - [P-20261220-02 — Multi-engine mode](decisions/runtime.md#p-20261220-02--multi-engine-mode)
 - [P-20261228-04 — Per-model idle timeout](decisions/runtime.md#p-20261228-04--per-model-idle-timeout)
+- [P-20261231-01 — Sushi Compatibility](decisions/runtime.md#p-20261231-01--sushi-compatibility)

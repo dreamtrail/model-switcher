@@ -513,3 +513,144 @@ class TestUpstreamLogLevel:
         assert getattr(info, "plain_upstream", False) is True
         assert error.levelno == logging.ERROR
         assert getattr(error, "plain_upstream", False) is False
+
+    # --- Sushi format (P-20261231-01) ---
+
+    @pytest.mark.parametrize(
+        ("line", "expected"),
+        [
+            # log.err texts from Sushi src/*.zig @ v2.0.0 (c9c2d70).
+            ("[scheduler] model load failed: NotEnoughMemory",
+             logging.ERROR),
+            ("[scheduler] decode aborted: MLX failure mid-generation "
+             "(MetalError) \u2014 failing this request, the server keeps "
+             "serving req=4", logging.ERROR),
+            ("[scheduler] batched decode aborted: MLX failure (MetalError) "
+             "\u2014 failing all 2 slots in the group", logging.ERROR),
+            ("[scheduler] finish suppressed: the last forward failed "
+             "(MetalError) but produced a \"stop\" \u2014 failing this "
+             "request rather than answering 200 with what Metal never wrote "
+             "req=4", logging.ERROR),
+            ("[registry] load failed for model id=qwen4: LoadFailed",
+             logging.ERROR),
+            ("[load] qwen4 is not loaded: its download is not finished",
+             logging.ERROR),
+            ("[load] /models/x: unsupported model format. Serve a "
+             "safetensors checkpoint (qwen4).", logging.ERROR),
+            ("cannot read the model at /models/x: file not found (a model is "
+             "a folder holding config.json)", logging.ERROR),
+            ("failed to load tokenizer from /models/x: file not found "
+             "(incomplete download? `sushi pull` the model again to resume, "
+             "or delete the dir)", logging.ERROR),
+            ("--alias 'qwen4': conflicts with another discovered model of "
+             "the same id", logging.ERROR),
+            ("[slot] request 12 failed (decoding): MetalError",
+             logging.ERROR),
+            ("  -> error: OutOfMemory", logging.ERROR),
+            ("  -> streaming error: error.OutOfMemory", logging.ERROR),
+            ("  -> PrefillDoesNotFit", logging.ERROR),
+            ("  -> OutOfMemory", logging.ERROR),
+            ("  -> MLXError", logging.ERROR),
+            ("[scheduler] decode tick failed: MetalError", logging.ERROR),
+            ("[batched] a row its group left alone decode tick failed: "
+             "MetalError", logging.ERROR),
+            ("[scheduler] a row past the group's cap decode tick failed: "
+             "MetalError (command buffer failed) [req=4, arena=shared, "
+             "suspended=false]", logging.ERROR),
+            ("[mtp] decode tick failed: OutOfMemory (no room) [reqs=2, "
+             "first=4, arena=shared, suspended=false]", logging.ERROR),
+            ("[hosted] decode tick failed: MetalError", logging.ERROR),
+            ("Refusing to load qwen4: --max-resident-models is 1 and 1 "
+             "model(s) are resident, none evictable (each is serving a "
+             "request). Retry when one ends, or raise the cap.",
+             logging.ERROR),
+            ("Refusing to load qwen4: it needs more memory than is free",
+             logging.ERROR),
+            ("poll error: error.SystemResources", logging.ERROR),
+            ("accept error: error.ConnectionAborted", logging.ERROR),
+            ("accept error: ProcessFdQuotaExceeded (no census: AccessDenied)",
+             logging.ERROR),
+            ("conn thread args alloc failed: error.OutOfMemory",
+             logging.ERROR),
+            ("spawn conn thread failed: error.SystemResources",
+             logging.ERROR),
+            # log.warn texts.
+            ("[http] 413: the request body is over 128 MB", logging.WARNING),
+            ("[http] 431: a request head over 64 KB", logging.WARNING),
+            ("[http] connection cap reached (512): rejecting incoming "
+             "connection with 503", logging.WARNING),
+            ("[http] a connection's writes stay unbounded: SO_SNDTIMEO "
+             "refused (Unexpected)", logging.WARNING),
+            ("POST /v1/chat/completions -> 400 (missing messages)",
+             logging.WARNING),
+            ("GET /v1/responses -> 400 (query model parameter too long)",
+             logging.WARNING),
+            ("  -> 500 (FileNotFound) while resolving model",
+             logging.WARNING),
+            ("shutdown: 1 connection thread(s) and no downloads thread still "
+             "active after 35000ms, holding nothing the scheduler knows: "
+             "ending without the teardown that would free it",
+             logging.WARNING),
+        ],
+    )
+    def test_sushi_error_and_warning_lines(self, line, expected):
+        assert _upstream_log_level(line) == expected
+
+    @pytest.mark.parametrize(
+        "line",
+        [
+            # log.info texts, some close to the rules above.
+            "Server listening on http://127.0.0.1:12345",
+            "  POST /v1/chat/completions",
+            "POST /v1/chat/completions (1 msgs, max_tokens=4096, temp=1.00, "
+            "top_p=0.95, top_k=0, stream=true, thinking=true, sys=0b, "
+            "user=5b, tools=0b, tool_msgs=0) req=1",
+            '  > "error: what does this mean?"',
+            "  <- 300+10 tokens [client_disconnect] req=1",
+            "[scheduler] prefill aborted: client disconnected req=1",
+            "[registry] model id=qwen4 ready (11.85 GB resident)",
+            "[registry] default model -> qwen4 (load-model request)",
+            "[load] SUSHI_TEST_LOAD_DELAY_MS: holding the startup load 5 ms",
+            "[stop] reason=eos token=2 \"\" after=none completion=10",
+            "Shutting down gracefully...",
+            # Near misses of the rules.
+            "[slot] request 12 finished",
+            "[http] listening",
+            "  -> done with this step",
+            # One plain word may be an error name or not, so it stays info.
+            "  -> Done",
+            "  -> Loading",
+            "  -> OK",
+            "[scheduler] decode tick finished",
+            "a decode tick failed: MetalError",
+            "Refusing to load",
+            "-> PrefillDoesNotFit",
+            "POST /v1/chat/completions -> 200 (ok)",
+            "poll error: the queue is long",
+            "accept error: 256 of 256 descriptors are open",
+            "shutdown: complete",
+            # Warnings left at info on purpose (docs/CONFIGURATION.md).
+            "[loop-stop] degenerate tail loop cut after 90 generated tokens",
+        ],
+    )
+    def test_sushi_other_lines_stay_info(self, line):
+        assert _upstream_log_level(line) == logging.INFO
+
+    @pytest.mark.parametrize(
+        ("line", "expected"),
+        [
+            # The Sushi rule only sees lines no other rule matches.
+            ("I srv  log_server_r: request: POST /v1/chat/completions "
+             "127.0.0.1 400", logging.INFO),
+            ("srv  log_server_r: request: POST /v1/chat/completions "
+             "127.0.0.1 400", logging.INFO),
+            ('(APIServer pid=1) INFO:     127.0.0.1:5000 - "POST '
+             '/v1/chat/completions HTTP/1.1" 400 Bad Request', logging.INFO),
+            ("(APIServer pid=1) ERROR 12-31 10:00:00 [serving.py:1] failed",
+             logging.ERROR),
+            ("[server] accept error: error.Foo", logging.INFO),
+            ("[strata] poll error: error.Foo", logging.INFO),
+        ],
+    )
+    def test_sushi_rule_leaves_other_backends_alone(self, line, expected):
+        assert _upstream_log_level(line) == expected

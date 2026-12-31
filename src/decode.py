@@ -2,8 +2,8 @@
 
 Backends report their own generation (decode) work in different places:
 
-- llama.cpp and TabbyAPI: top-level ``timings`` with ``predicted_n``
-  (generated tokens) and ``predicted_ms`` (decode time).
+- llama.cpp, TabbyAPI, and Sushi: top-level ``timings`` with
+  ``predicted_n`` (generated tokens) and ``predicted_ms`` (decode time).
 - TabbyAPI: ``usage.completion_time`` (seconds).
 - vLLM (``--enable-per-request-metrics``): top-level
   ``metrics.generation_time_ms`` (first to last token).

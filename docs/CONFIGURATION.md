@@ -1,6 +1,6 @@
 # Configuration and backend recipes
 
-How to write the YAML config that maps model names to launch commands, and recipes for each supported backend server: [SGLang](#sglang), [NInfer](#ninfer), [TabbyAPI](#tabbyapi), [Strata](#strata), [TensorFold](#tensorfold), [Splash](#splash), and [Basalt](#basalt). When a request may load or replace a model is covered in [switching and the control panel](CONTROL.md).
+How to write the YAML config that maps model names to launch commands, and recipes for each supported backend server: [SGLang](#sglang), [NInfer](#ninfer), [TabbyAPI](#tabbyapi), [Strata](#strata), [TensorFold](#tensorfold), [Splash](#splash), [Basalt](#basalt), and [Sushi](#sushi). When a request may load or replace a model is covered in [switching and the control panel](CONTROL.md).
 
 ## Configuration
 
@@ -76,8 +76,8 @@ optional shutdown hook, so include it in any service stop timeout. A running
 model keeps the value it started with; a [reload](CONTROL.md#reloading-the-config)
 applies a new value at its next start. The recipes for [Strata](#strata)
 (`stop_grace: 25`), [TensorFold](#tensorfold) on MLX (`stop_grace: 130`),
-[Splash](#splash) (`stop_grace: 20`), and [Basalt](#basalt) (`stop_grace: 75`)
-set it; each section explains its value.
+[Splash](#splash) (`stop_grace: 20`), [Basalt](#basalt) (`stop_grace: 75`),
+and [Sushi](#sushi) (`stop_grace: 60`) set it; each section explains its value.
 
 ### Idle timeout per model
 
@@ -497,3 +497,66 @@ curl -N http://127.0.0.1:8080/v1/chat/completions \
 ```
 
 The first request waits while Basalt checks and loads the model. Confirm the reply is real text, the stream ends with `data: [DONE]`, and `/stats` shows prompt and generation speed for the model. Check that `[server] ready` and `[server] weights  loaded` lines appear in the switcher log, and that a swap to another model stops Basalt without a `did not exit in 75s, sending SIGKILL` warning. Automated tests use a local fake server and do not run Basalt, download models, or need a GPU; this support has not yet been tried on real hardware.
+
+## Sushi
+
+[Sushi](https://github.com/beamivalice/sushi) (an OpenAI- and Anthropic-compatible model server with its own Metal engine) works through the same foreground-process interface. It runs only on Apple silicon (M1 or newer) with macOS 26.2 or later, so the switcher must run on that Mac. This integration targets Sushi release `v2.0.0` (tag commit `c9c2d70`, 2026-12-31); newer releases may differ. Install it with its own instructions (for example `brew install beamivalice/tap/sushi`); Sushi is not a model-switcher dependency. What this section says about Sushi was read in its docs and source, not tried on real hardware.
+
+```yaml
+qwen4-35b-sushi:
+  cmd: "sushi serve --model /path/to/Qwen4-35B-A3B-Sushi-STQ-2.25bpw --alias qwen4-35b-sushi --port ${PORT} --log-file off"
+  stop_grace: 60
+```
+
+Why the recipe looks like this:
+
+- **`sushi serve --model DIR`** — serves one model folder (a pack). `sushi pull` stores packs under `~/.sushi/models`; give the absolute path. Write the full path to `sushi` (for example `/opt/homebrew/bin/sushi`) if it is not on the switcher's `PATH`.
+- **`--alias KEY`** — must equal the config key, the name clients send. The switcher forwards the request body unchanged, and Sushi answers 404 `model_not_found` for other names, including the pack's own name once an alias is set. (It also accepts an empty name, `sushi`, and the pack's path.)
+- **`--port ${PORT}`** — the switcher assigns the port; Sushi's default is 12345. Sushi binds `127.0.0.1` by default.
+- **`--log-file off`** — Sushi otherwise also writes `~/.sushi/logs/sushi-<port>.log`. The switcher picks a new port at each start, so those files would pile up. The same lines still reach the switcher's log.
+- **`stop_grace: 60`** — gives Sushi time to close connections and unload; see **Stopping** below.
+
+**Readiness.** Sushi listens while the model loads. `GET /health` answers 503 `{"status": "loading"}` until the model is ready, then 200 `{"status": "ok"}`, so the existing readiness check works unchanged. Loading a large model can take minutes. Raise the switcher's `--timeout` (default 60 s) above that time, for example `--timeout 600`. If the load fails, Sushi logs the reason and exits with code 1. The switcher does not notice that exit: the waiting request gets a 504 only when `--timeout` runs out, so look for the error in the switcher's log.
+
+**Idle memory and concurrency.** Leave Sushi's `--idle-evict-secs` off (the default). The switcher's `--idle-timeout` already stops the whole process; with Sushi's option on, the model would be unloaded while the switcher still sees it as loaded. `--max-concurrent` (request slots per model) is 1 unless the flag or Sushi's settings file sets it. With 1, further requests wait in Sushi's queue; raise it to serve several at once.
+
+**Memory and disk.** Add Sushi's memory flags to `cmd` if the model needs them:
+
+- `--memory-budget-gb N` — total RAM budget in GiB for a model that streams its experts from the SSD: weights, expert cache, scratch space, and planned KV cache. Sushi's own example for this model on a 16 GB Mac uses `--memory-budget-gb 10` with several other flags.
+- `--weight-budget-gb N` — limits only the weights, expert cache, and scratch space. It can be combined with `--memory-budget-gb` and must not be larger.
+- `--prefix-cache-disk SIZE` — Sushi keeps a prompt prefix cache on the SSD by default, under `~/.sushi/kv-cache`. Its default limit depends on the context size and free space and is at most 20 GiB. Set a size such as `10GB` to change the limit, or `off` to disable the cache.
+
+**Output and stats.** Chat completions JSON and SSE pass through unchanged, including `: keepalive` comments, `reasoning_content` deltas, and the final `data: [DONE]`. Non-streaming replies carry `usage` and `timings`. A chat stream carries them only with `stream_options.include_usage`, which the switcher adds by itself, in a `choices: []` chunk before `data: [DONE]`; a client that sets `include_usage: false` gets neither, so that stream adds no token counts or speeds.
+
+- **Prompt speed** is Sushi's own time for the uncached part of the prompt, worked out from `prompt_n` and `cached_n` ([the rule](STATISTICS.md#accurate-prompt-and-generation-speed)). A fully cached prompt adds no prompt speed.
+- **Generation speed** is `timings.predicted_n` ÷ `timings.predicted_ms`. Whether `predicted_ms` leaves out the first token is not known; if it does, short replies read slightly too fast.
+- **Live speed** follows `sushi:generation_tokens_live` from Sushi's `/metrics`. With `--no-metrics` it is an estimate from the streamed chunks ([how it works](STATISTICS.md#statistics)).
+- **`/v1/completions`** streams carry usage but no `timings`, so their speeds use the switcher's own timing ([accurate speeds](STATISTICS.md#accurate-prompt-and-generation-speed)).
+
+`/v1/embeddings` is not served (404). `/v1/messages` and `/v1/responses` are passed through but not covered by the tests here.
+
+**Request guards.** Sushi does not check the browser `Origin` on `/v1/chat/completions`, `/v1/completions`, or `/v1/messages`. With automatic switching off (the default), a web page on another site can normally send JSON requests to them through the switcher only while Sushi is the running model: the browser first sends an `OPTIONS` preflight that names no model, and with no model running the switcher answers it with 400 and no CORS headers, so the browser stops there. While Sushi runs, the switcher forwards the preflight and Sushi allows any site (read in Sushi's source, not tested). Load the model first, for example on `/control`. In multi-engine mode this needs Sushi to be the only running engine.
+
+Sushi's admin routes (such as `/v1/settings` and `/v1/load-model`) and its WebSocket connections are not supported through the switcher; use them on Sushi directly.
+
+**Logs.** Sushi's lines have no level and no common prefix, so the switcher recognises a fixed list of `v2.0.0` texts:
+
+- **Errors:** a failed load (`[scheduler] model load failed: ...`, `[registry] load failed for model id=...`, `Refusing to load ...: ...`, `[load] ... is not loaded: ...`, `[load] ...: unsupported model format. ...`, `cannot read the model at ...`, `failed to load tokenizer from ...`, an `--alias` conflict), a failed request (`[slot] request N failed (...)`, `  -> error: ...`, `  -> streaming error: ...`, `  -> <ErrorName>` when the name is a compound one such as `OutOfMemory`, `[scheduler] decode tick failed: ...` and its `[batched]`, `[mtp]`, and `[hosted]` forms, `[scheduler] decode aborted: MLX failure ...` and its batched form, `[scheduler] finish suppressed: ...`), and connection errors (`poll error: ...`, `accept error: <ErrorName>` with or without ` (no census: <ErrorName>)`, `conn thread args alloc failed: ...`, `spawn conn thread failed: ...`).
+- **Warnings:** `[http] 413: ...`, `[http] 431: ...`, `[http] connection cap reached ...`, `[http] a connection's writes stay unbounded: ...`, `<METHOD> <path> -> 400 (...)` (any 4xx or 500), `  -> 500 (...) while resolving model`, and `shutdown: N connection thread(s) ... still active after ...`.
+
+A line that starts with `error:` or `warning:` gets that level by the general rule. Any other line not listed here stays info, even if Sushi means it as an error or warning (for example `[loop-stop]`, `[engine] recovered ...`, or `  -> ` with a one-word error name). The line Sushi logs when it runs out of file descriptors may stay info too: its text was not in the source files read.
+
+**Stopping.** On a swap or shutdown, model-switcher sends SIGTERM to the process group. Sushi then cancels running requests, waits up to 35 s for connections to close, and unloads the model. The unload has no time limit in Sushi, so `stop_grace: 60` is those 35 s plus a margin chosen by judgement, not measured; a longer stop still ends in SIGKILL ([stop grace period](#stop-grace-period)). The wait ends as soon as Sushi exits, so a quick stop costs no extra time. If connections are still open after 35 s, Sushi logs the `shutdown:` warning and exits with code 1. While the model is still loading, Sushi has no SIGTERM handler yet, so SIGTERM ends it at once.
+
+For a manual check on a Mac, start model-switcher with the recipe above and a long `--timeout`, then:
+
+```bash
+curl http://127.0.0.1:8080/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"qwen4-35b-sushi","messages":[{"role":"user","content":"Hello"}]}'
+curl -N http://127.0.0.1:8080/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"qwen4-35b-sushi","messages":[{"role":"user","content":"Hello"}],"stream":true}'
+```
+
+The first request waits while Sushi loads the model. Confirm the reply is real text, the stream ends with `data: [DONE]`, and `/stats` shows prompt and generation speed for the model. Send a long prompt twice: prompt speed should not jump on the cache hit. During a long reply, **Live t/s** should move steadily. Check that a swap to another model stops Sushi without a `did not exit in 60s, sending SIGKILL` warning. Automated tests use a local fake server and do not run Sushi, download models, or need a Mac; this support has not yet been tried on real hardware.

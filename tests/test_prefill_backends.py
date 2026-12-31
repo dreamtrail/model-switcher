@@ -23,6 +23,9 @@ Response shapes follow the upstream sources pinned in the plan record:
   stream's finish chunk, but ``prompt_n`` counts cached tokens too; the
   new count ``metrics.prefill.tokens`` comes with usage in the later
   ``include_usage`` chunk (``server/metrics.py``, ``server/server.py``).
+- Sushi v2.0.0 (P-20261231-01): ``timings.prompt_n`` counts cached tokens
+  too, with the cached part in ``timings.cached_n``; both come with usage in
+  the ``include_usage`` chunk (``src/generation_stream.zig``).
 
 Upstreams are loopback fakes; delays make the proxy TTFT much larger than
 the server's own prefill time so the two sources are distinguishable.
@@ -648,6 +651,53 @@ def test_prefill_tokens_without_timings_leave_vllm_ttft_rule():
     decision = select_prefill(50, 10, server, None, cache_learned=True)
     # vLLM rule: prompt - cached over the server's time to first token.
     assert (decision.sample.tokens, decision.sample.seconds) == (40, 0.1)
+
+
+# ---------------------------------------------------------------------------
+# Sushi
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("stream", [True, False])
+@pytest.mark.parametrize("with_details", [True, False])
+@pytest.mark.parametrize(("cached", "prefill", "tps"), [
+    (256, 44, 500.0),  # not 300 tokens / 88 ms
+    (300, 0, None),    # fully cached: no sample, not even from the TTFT
+])
+async def test_sushi_prompt_speed_leaves_cached_tokens_out(
+    monkeypatch, stream, with_details, cached, prefill, tps,
+):
+    usage = {"prompt_tokens": 300, "completion_tokens": 10,
+             "total_tokens": 310}
+    if with_details:
+        usage["prompt_tokens_details"] = {"cached_tokens": cached}
+    timings = {
+        "prompt_n": 300, "cached_n": cached, "prompt_ms": 88.0,
+        "prompt_per_second": (300 - cached) / 0.088, "predicted_n": 10,
+        "predicted_ms": 40.0, "predicted_per_second": 250.0,
+        "tokenize_ms": 0.5,
+    }
+    if stream:
+        app = _streaming_app([
+            _chunk({}, finish_reason="stop"),
+            _chunk(choices=False, usage=usage, timings=timings),
+        ])
+    else:
+        app = _json_app({
+            "id": "chatcmpl-1", "object": "chat.completion", "created": 0,
+            "model": MODEL,
+            "choices": [{"index": 0, "finish_reason": "stop",
+                         "message": {"role": "assistant", "content": "Hi"}}],
+            "usage": usage, "timings": timings,
+        }, delay=0.01)
+    data = await _run(monkeypatch, app, [stream])
+    for block in _blocks(data):
+        prompt = block["rates"]["prompt_tps"]
+        assert prompt["avg"] == (tps and pytest.approx(tps))
+        assert prompt["skipped_unknown_cache"] == 0
+        assert block["tokens"]["prefill"] == prefill
+        assert block["tokens"]["cached"] == cached
+        assert block["tokens"]["prompt"] == 300
 
 
 # ---------------------------------------------------------------------------

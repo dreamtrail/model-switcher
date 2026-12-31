@@ -15,6 +15,9 @@ Backends report their own prompt (prefill) work in different places:
   ``metrics.prefill.tokens``, in the later ``include_usage`` chunk (both on
   a non-stream body); when seen, it replaces ``prompt_n`` as the token
   count for ``prompt_ms``.
+- Sushi: llama.cpp-style ``timings``, but ``prompt_n`` is the whole prompt
+  and the cached part of it is ``cached_n`` (not ``cache_n``). When an event
+  has ``cached_n``, the new count is ``prompt_n`` - ``cached_n``.
 
 This module parses those fields and picks one prefill sample per request.
 It never raises on malformed input; invalid values are ignored.
@@ -92,10 +95,16 @@ def apply_server_prefill(data: Any, server: ServerPrefill) -> None:
         # A valid pair from one event only; never mix events.
         prompt_n = parse_count(timings.get("prompt_n"))
         prompt_ms = parse_duration(timings.get("prompt_ms"))
+        # Sushi: ``cached_n`` means prompt_n counts cached tokens too.
+        cached_n = parse_count(timings.get("cached_n"))
+        if prompt_n is not None and cached_n is not None:
+            prompt_n = max(prompt_n - cached_n, 0)
         if prompt_n is not None and prompt_ms is not None:
             server.prompt_n = prompt_n
             server.prompt_ms = prompt_ms
-        cache_n = parse_count(timings.get("cache_n"))
+        cache_n = cached_n
+        if cache_n is None:
+            cache_n = parse_count(timings.get("cache_n"))
         if cache_n is not None:
             server.cache_n = cache_n
     usage = data.get("usage")
@@ -126,7 +135,8 @@ def apply_server_prefill(data: Any, server: ServerPrefill) -> None:
 def effective_cached(
     cached_tokens: Any, server: ServerPrefill | None,
 ) -> int | None:
-    """Cached prompt tokens: usage details first, else ``timings.cache_n``."""
+    """Cached prompt tokens: usage details first, else ``timings.cache_n``
+    (Sushi: ``timings.cached_n``)."""
     cached = parse_count(cached_tokens)
     if cached is not None:
         return cached
@@ -146,7 +156,8 @@ def select_prefill(
     """Pick the prefill sample for one request.
 
     Priority: ``timings.prompt_n / prompt_ms`` (Splash: with
-    ``metrics.prefill.tokens`` in place of ``prompt_n``) >
+    ``metrics.prefill.tokens`` in place of ``prompt_n``; Sushi: ``prompt_n``
+    minus ``cached_n``) >
     ``usage.prompt_time`` or TensorFold ``tensorfold.prefill_seconds`` /
     ``prefill_s`` (one slot) >
     vLLM ``metrics.time_to_first_token_ms`` > proxy TTFT. For all but the
